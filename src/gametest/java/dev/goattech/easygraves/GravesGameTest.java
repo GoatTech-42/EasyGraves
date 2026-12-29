@@ -1,0 +1,157 @@
+package dev.goattech.easygraves;
+
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import java.nio.file.Files;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.players.NameAndId;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.storage.SerializableChunkData;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.util.ProblemReporter;
+
+public final class GravesGameTest {
+    private static net.minecraft.server.level.ServerPlayer addPlayer(GameTestHelper t) {
+        var level = t.getLevel();
+        var profile = new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "probe-" + java.util.UUID.randomUUID().toString().substring(0, 8));
+        var cookie = net.minecraft.server.network.CommonListenerCookie.createInitial(profile, false);
+        var player = new net.minecraft.server.level.ServerPlayer(level.getServer(), level, profile, cookie.clientInformation());
+        var connection = new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND);
+        new io.netty.channel.embedded.EmbeddedChannel(connection);
+        level.getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+        return player;
+    }
+
+    @GameTest
+    public void invalidItemLeavesDeathStateUntouched(GameTestHelper t) {
+        var player = addPlayer(t);
+        var position = new BlockPos(0, 1, 0);
+        t.setBlock(position.below(), Blocks.STONE);
+        t.moveTo(player, position);
+        var malformed = new ItemStack(Items.DIAMOND, 100);
+        player.getInventory().setItem(0, malformed);
+        player.giveExperiencePoints(23);
+        t.assertTrue(!EasyGraves.capture(player), "invalid stack fails preflight (vanilla drops remain in charge)");
+        t.assertTrue(player.getInventory().getItem(0) == malformed && GraveData.of(player).book.snapshot().isEmpty(),
+                "no grave is installed and malformed item is untouched");
+        t.assertTrue(!player.wasExperienceConsumed() && player.totalExperience == 23, "XP is left to vanilla");
+        t.assertTrue(t.getLevel().getBlockEntity(t.absolutePos(position)) == null, "no marker installed");
+        player.getInventory().setItem(0, ItemStack.EMPTY);
+        t.succeed();
+    }
+
+    @GameTest
+    public void repeatDeathDoesNotBuryCompass(GameTestHelper t) {
+        var player = addPlayer(t);
+        var position = new BlockPos(0, 1, 0);
+        t.setBlock(position.below(), Blocks.STONE);
+        t.moveTo(player, position);
+        player.getInventory().setItem(0, new ItemStack(Items.STICK));
+        player.setHealth(0);
+        player.die(player.damageSources().genericKill());
+        var list = player.level().getServer().getPlayerList();
+        var respawned = list.respawn(player, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+        t.moveTo(respawned, position);
+        t.assertTrue(respawned.getInventory().getNonEquipmentItems().stream().anyMatch(GraveMarker::compass), "death issued a tagged compass");
+        respawned.getInventory().add(new ItemStack(Items.DIAMOND));
+        respawned.getInventory().add(new ItemStack(Items.COMPASS));
+        respawned.setHealth(0);
+        respawned.die(respawned.damageSources().genericKill());
+        var graves = GraveData.of(respawned).book.snapshot();
+        t.assertTrue(graves.size() == 2, "second death created a new grave");
+        t.assertTrue(graves.getFirst().items().stream().noneMatch(GraveMarker::compass), "tagged compass does not enter a grave");
+        t.assertTrue(graves.getFirst().items().stream().anyMatch(stack -> stack.is(Items.COMPASS)), "ordinary compass is retained");
+        t.succeed();
+    }
+
+    @GameTest
+    public void deathTransfersItemsXpAndMarker(GameTestHelper t) throws Exception {
+        var position = new BlockPos(0, 1, 0);
+        t.setBlock(position.below(), Blocks.STONE);
+        var dead = addPlayer(t);
+        dead.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        t.getLevel().getGameRules().set(net.minecraft.world.level.gamerules.GameRules.KEEP_INVENTORY, false, t.getLevel().getServer());
+        t.moveTo(dead, position);
+        dead.getInventory().setItem(2, new ItemStack(Items.DIAMOND, 7));
+        dead.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+        dead.giveExperiencePoints(50);
+        dead.setHealth(0);
+        dead.die(dead.damageSources().genericKill());
+        var book = GraveData.of(dead).book;
+        t.assertTrue(book.snapshot().size() == 1, "death routed into exactly one grave");
+        var grave = book.snapshot().getFirst();
+        t.assertTrue(grave.experience() == 50, "full points stored");
+        t.assertTrue(dead.wasExperienceConsumed(), "no second XP payment from drops");
+        t.assertTrue(dead.getInventory().isEmpty(), "inventory and armor moved");
+        var marker = t.getLevel().getBlockEntity(grave.pos());
+        t.assertTrue(marker instanceof GraveMarker.MarkedSkull s && s.easygraves$marker().grave().equals(grave.id()), "marker points to the captured grave");
+        var level = t.getLevel();
+        var state = level.getBlockState(grave.pos());
+        var liveChunk = level.getChunk(grave.pos());
+        var chunk = SerializableChunkData.copyOf(level, liveChunk);
+        boolean reloaded = chunk.blockEntities().stream().filter(tag -> grave.pos().equals(
+                BlockEntity.getPosFromTag(liveChunk.getPos(), tag))).anyMatch(tag -> {
+            var restored = BlockEntity.loadStatic(grave.pos(), state, tag, level.registryAccess());
+            return restored instanceof GraveMarker.MarkedSkull s && s.easygraves$marker() != null
+                    && s.easygraves$marker().grave().equals(grave.id());
+        });
+        t.assertTrue(reloaded, "vanilla chunk serialization and skull loading preserve grave ID");
+        t.assertTrue(net.minecraft.world.level.block.Block.getDrops(state, level, grave.pos(), marker, null, ItemStack.EMPTY).isEmpty(),
+                "marked skull generates no vanilla loot");
+        t.assertTrue(!net.minecraft.world.level.block.Block.getDrops(state, level, grave.pos(), null, null, ItemStack.EMPTY).isEmpty(),
+                "ordinary skull still generates vanilla loot");
+        t.assertTrue(level.destroyBlock(grave.pos(), true), "a non-player removal path can remove the marker");
+        var outsider = addPlayer(t);
+        t.moveTo(outsider, position);
+        t.assertTrue(!EasyGraves.claim(outsider, grave), "another player cannot open this owner record");
+        var heir = t.getLevel().getServer().getPlayerList().respawn(dead, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+        t.moveTo(heir, position);
+        t.assertTrue(GraveData.of(heir).book.get(grave.id()) != null, "real vanilla restore call preserves the book");
+        var save = t.getLevel().getServer().getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(heir.getStringUUID() + ".dat");
+        var preFixture = save.resolveSibling(save.getFileName() + ".fixture");
+        if (Files.exists(save)) Files.move(save, preFixture);
+        Files.createDirectory(save);
+        var blockRename = Files.createFile(save.resolve("block-replacement"));
+        try {
+            int oldScore = heir.getScore();
+            t.assertTrue(!EasyGraves.claim(heir, grave), "a failed atomic replacement does not report a claim");
+            t.assertTrue(heir.getInventory().countItem(Items.DIAMOND) == 0 && heir.totalExperience == 0 && heir.getScore() == oldScore,
+                    "failed commit restores items, XP and score");
+            t.assertTrue(GraveData.of(heir).book.get(grave.id()).experience() == 50, "failed commit restores the grave");
+        } finally {
+            Files.delete(blockRename);
+            Files.delete(save);
+            if (Files.exists(preFixture)) Files.move(preFixture, save);
+        }
+        // Use the same menu path as /graves classic after a removed marker.
+        GraveMenu.show(heir, true, 0, null);
+        heir.containerMenu.clicked(10, 0, ContainerInput.PICKUP, heir);
+        heir.containerMenu.clicked(28, 0, ContainerInput.PICKUP, heir);
+        t.assertTrue(!EasyGraves.claim(heir, grave), "claim cannot pay twice");
+        t.assertTrue(heir.getInventory().countItem(Items.DIAMOND) == 7, "exact item count returned");
+        t.assertTrue(heir.getInventory().countItem(Items.IRON_CHESTPLATE) == 1, "armor returned");
+        t.assertTrue(Experience.points(heir.experienceLevel, heir.experienceProgress, heir.getXpNeededForNextLevel()) == 50, "exact XP returned");
+        var nbt = t.getLevel().getServer().getPlayerList().loadPlayerData(new NameAndId(heir.getGameProfile())).orElseThrow();
+        var loaderProfile = new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "reload-fixture");
+        var fresh = new net.minecraft.server.level.ServerPlayer(level.getServer(), level, loaderProfile, heir.clientInformation());
+        fresh.load(TagValueInput.create(ProblemReporter.DISCARDING, fresh.registryAccess(), nbt));
+        t.assertTrue(fresh.getInventory().countItem(Items.DIAMOND) == 7 && fresh.getInventory().countItem(Items.IRON_CHESTPLATE) == 1,
+                "fresh player loads exact items from committed save, without a logout save");
+        t.assertTrue(Experience.points(fresh.experienceLevel, fresh.experienceProgress, fresh.getXpNeededForNextLevel()) == 50,
+                "fresh player loads exact XP");
+        var backup = NbtIo.readCompressed(save.resolveSibling(save.getFileName() + "_old"), NbtAccounter.unlimitedHeap());
+        t.assertTrue(backup.equals(nbt), "backup snapshot matches the committed claim");
+        var restored = new GraveData();
+        restored.load(TagValueInput.create(ProblemReporter.DISCARDING, heir.registryAccess(), nbt));
+        t.assertTrue(restored.book.get(grave.id()) == null, "no claimable grave in the durable save");
+        t.succeed();
+    }
+}

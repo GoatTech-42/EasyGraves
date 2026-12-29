@@ -1,0 +1,67 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.20.0-alpha.37'
+}
+
+version = '0.1.2+mc26.4.1'
+group = 'dev.goattech'
+
+repositories { mavenCentral() }
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.4.1'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.170.1+26.4.1'
+}
+
+tasks.withType(JavaCompile).configureEach { options.release = 25 }
+java {
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand version: project.version }
+}
+
+jar { from('LICENSE') }
+
+sourceSets {
+    checks {
+        java.srcDir 'src/check/java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('graveChecks', JavaExec) {
+    dependsOn checksClasses
+    classpath = sourceSets.checks.runtimeClasspath
+    mainClass = 'dev.goattech.easygraves.GraveChecks'
+}
+check.dependsOn graveChecks
+
+sourceSets {
+    gametest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+}
+
+loom {
+    mods {
+        easygraves { sourceSet sourceSets.main }
+        easygraves_test { sourceSet sourceSets.gametest }
+    }
+    runs {
+        serverGameTest {
+            server()
+            name 'Grave GameTest server'
+            source sourceSets.gametest
+            runDir 'build/gametest-server'
+            vmArg '-Dfabric-api.gametest'
+            vmArg '-Dfabric-api.gametest.report-file=reports/report.xml'
+            vmArg '-Xmx640m'
+        }
+    }
+}

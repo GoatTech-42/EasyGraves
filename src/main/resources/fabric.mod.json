@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "easygraves",
+  "version": "${version}",
+  "name": "EasyGraves",
+  "description": "Server-side graves with floating menus and a vanilla chest fallback.",
+  "authors": ["GoatTech"],
+  "license": "LicenseRef-MITNC-1.0",
+  "environment": "server",
+  "entrypoints": {"main":["dev.goattech.easygraves.EasyGraves"]},
+  "mixins": ["easygraves.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*",
+    "minecraft": "26.4.1",
+    "java": ">=25"
+  }
+}

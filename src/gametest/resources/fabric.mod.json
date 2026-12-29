@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "easygraves_test",
+  "version": "1.0.0",
+  "name": "EasyGraves integration tests",
+  "environment": "server",
+  "entrypoints": {"fabric-gametest":["dev.goattech.easygraves.GravesGameTest"]},
+  "depends": {"easygraves":"*", "fabric-gametest-api-v1":"*"}
+}
