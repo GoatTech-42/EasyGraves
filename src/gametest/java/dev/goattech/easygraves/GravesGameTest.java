@@ -268,6 +268,37 @@ public final class GravesGameTest {
     }
 
     @GameTest
+    public void claimRefusedWhileSavingIsOff(GameTestHelper t) throws Exception {
+        var player = addPlayer(t);
+        var server = t.getLevel().getServer();
+        var position = new BlockPos(0, 1, 0);
+        t.setBlock(position.below(), Blocks.STONE);
+        move(t, player, position);
+        player.getInventory().add(new ItemStack(Items.DIAMOND, 3));
+        player.setHealth(0);
+        player.die(player.damageSources().genericKill());
+        player = server.getPlayerList().respawn(player, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+        move(t, player, position);
+        var grave = GraveData.of(player).book.snapshot().getFirst();
+        server.getPlayerList().saveAll();
+        var file = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(player.getStringUUID() + ".dat");
+        var before = Files.readAllBytes(file);
+        // What an admin runs before copying the world.
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "save-off");
+        try {
+            t.assertTrue(t.getLevel().noSave(), "save-off took effect");
+            t.assertTrue(!EasyGraves.claim(player, grave), "no claim while saving is off");
+            t.assertTrue(player.getInventory().isEmpty() && GraveData.of(player).book.get(grave.id()) != null,
+                    "items stay in the grave");
+            t.assertTrue(java.util.Arrays.equals(before, Files.readAllBytes(file)), "nothing was written");
+        } finally {
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "save-on");
+        }
+        t.assertTrue(EasyGraves.claim(player, grave), "claims work again after save-on, without a restart");
+        t.succeed();
+    }
+
+    @GameTest
     public void markerExpiresWithoutDrops(GameTestHelper t) {
         var level = t.getLevel();
         var pos = t.absolutePos(new BlockPos(0, 1, 0));
