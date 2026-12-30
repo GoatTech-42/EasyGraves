@@ -15,6 +15,7 @@ public final class GraveData {
 
     GraveBook book = new GraveBook();
     private CompoundTag unreadable;
+    int suppressCompassThrough = Integer.MIN_VALUE;
 
     public interface Holder { GraveData easygraves$data(); }
 

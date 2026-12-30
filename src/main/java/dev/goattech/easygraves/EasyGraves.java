@@ -7,6 +7,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.Map;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.loader.api.FabricLoader;
@@ -16,6 +18,7 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.LevelResource;
@@ -61,17 +64,17 @@ public final class EasyGraves implements ModInitializer {
         }
         var inventory = player.getInventory();
         var stacks = new ArrayList<>(inventory.getNonEquipmentItems());
-        Inventory.EQUIPMENT_SLOT_MAPPING.values().forEach(slot -> stacks.add(player.getItemBySlot(slot)));
+        var equipped = equipment(player);
+        equipped.values().removeIf(GraveMarker::compass);
         var level = player.level();
         var pos = player.blockPosition();
         if (pos.getY() < level.getMinY() || pos.getY() > level.getMaxY()) {
             pos = new BlockPos(pos.getX(), Math.clamp(pos.getY(), level.getMinY(), level.getMaxY()), pos.getZ());
         }
-        if (stacks.stream().allMatch(ItemStack::isEmpty)) return false;
         stacks.removeIf(GraveMarker::compass);
         var marker = GraveMarker.findSpot(level, pos);
         var planned = new GraveBook(data.book.snapshot());
-        var grave = planned.bury(level.dimension().identifier(), marker == null ? pos : marker, stacks,
+        var grave = planned.bury(level.dimension().identifier(), marker == null ? pos : marker, stacks, equipped,
                 Experience.points(player.experienceLevel, player.experienceProgress, player.getXpNeededForNextLevel()));
         if (grave == null) {
             // A compass is a view onto the book, not a recoverable item.
@@ -105,11 +108,15 @@ public final class EasyGraves implements ModInitializer {
         var planned = new GraveBook(before);
         var oldSlots = inventory.getNonEquipmentItems().toArray(ItemStack[]::new);
         var slots = oldSlots.clone();
+        var oldEquipment = equipment(player);
+        var newEquipment = new EnumMap<>(oldEquipment);
         if (!shown.near(player.level().dimension().identifier(), player.blockPosition())) {
             tell(player, "Get within 8 blocks of your grave to recover the items.");
             return false;
         }
-        var result = planned.claimWithExperience(shown.id(), player.level().dimension().identifier(), player.blockPosition(), slots, shown);
+        var result = planned.claimWithExperience(shown.id(), player.level().dimension().identifier(), player.blockPosition(), slots, shown,
+                newEquipment, (slot, stack) -> player.canUseSlot(slot)
+                        && (slot == EquipmentSlot.OFFHAND || player.getEquipmentSlotForItem(stack) == slot));
         if (result.items() == 0 && result.experience() == 0) {
             tell(player, "Nothing recovered. Check your inventory space or reopen the grave if its contents changed.");
             return false;
@@ -118,13 +125,13 @@ public final class EasyGraves implements ModInitializer {
         int oldScore = player.getScore();
         float oldProgress = player.experienceProgress;
         data.book = planned;
-        setSlots(player, slots);
+        setSlots(player, slots, newEquipment);
         if (result.experience() > 0) player.giveExperiencePoints(result.experience());
         try {
             saveClaim(player);
         } catch (IOException | RuntimeException failure) {
             data.book = new GraveBook(before);
-            setSlots(player, oldSlots);
+            setSlots(player, oldSlots, oldEquipment);
             player.experienceLevel = oldLevel;
             player.totalExperience = oldTotal;
             player.experienceProgress = oldProgress;
@@ -140,9 +147,19 @@ public final class EasyGraves implements ModInitializer {
         return true;
     }
 
-    private static void setSlots(ServerPlayer player, ItemStack[] slots) {
+    private static EnumMap<EquipmentSlot, ItemStack> equipment(ServerPlayer player) {
+        var result = new EnumMap<EquipmentSlot, ItemStack>(EquipmentSlot.class);
+        Inventory.EQUIPMENT_SLOT_MAPPING.values().forEach(slot -> result.put(slot, player.getItemBySlot(slot)));
+        return result;
+    }
+
+    private static void setSlots(ServerPlayer player, ItemStack[] slots, Map<EquipmentSlot, ItemStack> worn) {
         var inventory = player.getInventory();
         for (int i = 0; i < slots.length; i++) inventory.setItem(i, slots[i]);
+        Inventory.EQUIPMENT_SLOT_MAPPING.int2ObjectEntrySet().forEach(entry -> {
+            var stack = worn.get(entry.getValue());
+            if (stack != null && stack != player.getItemBySlot(entry.getValue())) inventory.setItem(entry.getIntKey(), stack);
+        });
         inventory.setChanged();
     }
 

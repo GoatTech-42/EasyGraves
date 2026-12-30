@@ -73,6 +73,48 @@ public final class GravesGameTest {
     }
 
     @GameTest
+    public void fullInventoryPreservesOverflowAndOccupiedArmor(GameTestHelper t) {
+        var dead = addPlayer(t);
+        var position = new BlockPos(0, 1, 0);
+        t.setBlock(position.below(), Blocks.STONE);
+        t.moveTo(dead, position);
+        dead.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+        dead.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+        dead.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+        dead.giveExperiencePoints(50);
+        dead.setHealth(0);
+        dead.die(dead.damageSources().genericKill());
+        var list = dead.level().getServer().getPlayerList();
+        var heir = list.respawn(dead, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+        t.moveTo(heir, position);
+        var inventory = heir.getInventory();
+        for (int i = 0; i < inventory.getNonEquipmentItems().size(); i++) inventory.setItem(i, new ItemStack(Items.DIRT, 64));
+        inventory.setItem(0, new ItemStack(Items.DIAMOND, 62));
+        heir.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.LEATHER_CHESTPLATE));
+        var grave = GraveData.of(heir).book.snapshot().getFirst();
+        t.assertTrue(EasyGraves.claim(heir, grave), "partial claim succeeds");
+        t.assertTrue(inventory.getItem(0).getCount() == 64, "dedicated server merged only the space available");
+        t.assertTrue(heir.getItemBySlot(EquipmentSlot.CHEST).is(Items.LEATHER_CHESTPLATE), "worn gear is never swapped");
+        t.assertTrue(heir.getOffhandItem().is(Items.SHIELD), "free original slot restored even while inventory is full");
+        var remaining = GraveData.of(heir).book.get(grave.id());
+        t.assertTrue(remaining != null && remaining.experience() == 0 && remaining.items().size() == 2
+                        && remaining.items().getFirst().is(Items.DIAMOND) && remaining.items().getFirst().getCount() == 5,
+                "five overflow diamonds and the blocked chestplate remain, XP already credited");
+        t.assertTrue(remaining.wornAt(1) == EquipmentSlot.CHEST, "equipment hint follows the remaining item after partial claim");
+        t.assertTrue(GraveMarker.marker(heir.level().getBlockEntity(grave.pos())) != null, "marker remains for partial claim");
+        t.assertTrue(!EasyGraves.claim(heir, remaining), "unchanged full inventory cannot consume ledger or XP twice");
+        inventory.setItem(1, ItemStack.EMPTY);
+        t.assertTrue(EasyGraves.claim(heir, remaining) && inventory.getItem(1).is(Items.DIAMOND), "first free slot recovers only remaining diamonds");
+        inventory.setItem(1, ItemStack.EMPTY);
+        t.assertTrue(EasyGraves.claim(heir, GraveData.of(heir).book.get(grave.id())) && inventory.getItem(1).is(Items.IRON_CHESTPLATE),
+                "blocked armor recovers to inventory after room is made");
+        t.assertTrue(heir.getItemBySlot(EquipmentSlot.CHEST).is(Items.LEATHER_CHESTPLATE)
+                        && Experience.points(heir.experienceLevel, heir.experienceProgress, heir.getXpNeededForNextLevel()) == 50,
+                "equipped gear and exact XP are unchanged after the rest is claimed");
+        t.succeed();
+    }
+
+    @GameTest
     public void deathTransfersItemsXpAndMarker(GameTestHelper t) throws Exception {
         var position = new BlockPos(0, 1, 0);
         t.setBlock(position.below(), Blocks.STONE);
@@ -82,6 +124,7 @@ public final class GravesGameTest {
         t.moveTo(dead, position);
         dead.getInventory().setItem(2, new ItemStack(Items.DIAMOND, 7));
         dead.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+        dead.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
         dead.giveExperiencePoints(50);
         dead.setHealth(0);
         dead.die(dead.damageSources().genericKill());
@@ -123,7 +166,8 @@ public final class GravesGameTest {
         try {
             int oldScore = heir.getScore();
             t.assertTrue(!EasyGraves.claim(heir, grave), "a failed atomic replacement does not report a claim");
-            t.assertTrue(heir.getInventory().countItem(Items.DIAMOND) == 0 && heir.totalExperience == 0 && heir.getScore() == oldScore,
+            t.assertTrue(heir.getInventory().countItem(Items.DIAMOND) == 0 && heir.totalExperience == 0 && heir.getScore() == oldScore
+                            && heir.getItemBySlot(EquipmentSlot.CHEST).isEmpty() && heir.getOffhandItem().isEmpty(),
                     "failed commit restores items, XP and score");
             t.assertTrue(GraveData.of(heir).book.get(grave.id()).experience() == 50, "failed commit restores the grave");
         } finally {
@@ -137,13 +181,15 @@ public final class GravesGameTest {
         heir.containerMenu.clicked(28, 0, ContainerInput.PICKUP, heir);
         t.assertTrue(!EasyGraves.claim(heir, grave), "claim cannot pay twice");
         t.assertTrue(heir.getInventory().countItem(Items.DIAMOND) == 7, "exact item count returned");
-        t.assertTrue(heir.getInventory().countItem(Items.IRON_CHESTPLATE) == 1, "armor returned");
+        t.assertTrue(heir.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE), "original armor slot restored");
+        t.assertTrue(heir.getOffhandItem().is(Items.SHIELD), "original offhand restored");
         t.assertTrue(Experience.points(heir.experienceLevel, heir.experienceProgress, heir.getXpNeededForNextLevel()) == 50, "exact XP returned");
         var nbt = t.getLevel().getServer().getPlayerList().loadPlayerData(new NameAndId(heir.getGameProfile())).orElseThrow();
         var loaderProfile = new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "reload-fixture");
         var fresh = new net.minecraft.server.level.ServerPlayer(level.getServer(), level, loaderProfile, heir.clientInformation());
         fresh.load(TagValueInput.create(ProblemReporter.DISCARDING, fresh.registryAccess(), nbt));
-        t.assertTrue(fresh.getInventory().countItem(Items.DIAMOND) == 7 && fresh.getInventory().countItem(Items.IRON_CHESTPLATE) == 1,
+        t.assertTrue(fresh.getInventory().countItem(Items.DIAMOND) == 7
+                        && fresh.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE) && fresh.getOffhandItem().is(Items.SHIELD),
                 "fresh player loads exact items from committed save, without a logout save");
         t.assertTrue(Experience.points(fresh.experienceLevel, fresh.experienceProgress, fresh.getXpNeededForNextLevel()) == 50,
                 "fresh player loads exact XP");

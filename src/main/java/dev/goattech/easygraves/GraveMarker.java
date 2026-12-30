@@ -47,6 +47,8 @@ public final class GraveMarker {
             if (!(entity instanceof ServerPlayer player) || !player.isAlive() || player.isSpectator()) return InteractionResult.PASS;
             var marker = marker(level.getBlockEntity(hit.getBlockPos()));
             if (marker == null) return InteractionResult.PASS;
+            // Vanilla may also submit use-item after a client-side block-use miss.
+            GraveData.of(player).suppressCompassThrough = player.level().getServer().getTickCount() + 3;
             if (hand == InteractionHand.MAIN_HAND) use(player, marker, hit.getBlockPos(), player.isShiftKeyDown());
             return InteractionResult.SUCCESS_SERVER;
         });
@@ -59,6 +61,8 @@ public final class GraveMarker {
         UseItemCallback.EVENT.register((entity, level, hand) -> {
             if (!(entity instanceof ServerPlayer player) || !player.isAlive() || player.isSpectator()
                     || !compass(player.getItemInHand(hand))) return InteractionResult.PASS;
+            if (player.isShiftKeyDown() || player.level().getServer().getTickCount() <= GraveData.of(player).suppressCompassThrough)
+                return InteractionResult.SUCCESS_SERVER;
             GraveMenu.show(player, false, 0, null);
             return InteractionResult.SUCCESS_SERVER;
         });
