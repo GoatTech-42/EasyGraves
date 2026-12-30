@@ -123,6 +123,40 @@ public final class GravesGameTest {
         t.succeed();
     }
 
+    @GameTest(maxTicks = 90)
+    public void markerSurvivesExplosionsPistonsAndFluids(GameTestHelper t) {
+        var level = t.getLevel();
+        var pos = t.absolutePos(new BlockPos(3, 2, 3));
+        level.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
+        t.assertTrue(GraveMarker.place(level, pos, java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                System.currentTimeMillis() + 60_000), "created an active skull");
+        var control = pos.west();
+        level.setBlockAndUpdate(control, Blocks.DIRT.defaultBlockState());
+        level.explode(null, pos.getX() + .5, pos.getY() + 1.5, pos.getZ() + .5, 4f,
+                net.minecraft.world.level.Level.ExplosionInteraction.TNT);
+        t.assertTrue(level.getBlockState(pos).is(Blocks.SKELETON_SKULL), "skull survives an explosion");
+        t.assertTrue(level.isEmptyBlock(control), "the explosion really broke blocks");
+        for (var bucket : new net.minecraft.world.item.Item[] {Items.WATER_BUCKET, Items.LAVA_BUCKET}) {
+            ((net.minecraft.world.item.BucketItem) bucket).emptyContents(null, level, pos, null);
+            t.assertTrue(level.getBlockState(pos).is(Blocks.SKELETON_SKULL), "skull survives a bucket");
+        }
+        level.setBlockAndUpdate(pos.west(), Blocks.PISTON.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.DirectionalBlock.FACING, net.minecraft.core.Direction.EAST));
+        level.setBlockAndUpdate(pos.west(2), Blocks.REDSTONE_BLOCK.defaultBlockState());
+        // A source beside the skull, on a floor, spreads sideways into it and the other way.
+        for (int z = 1; z <= 2; z++) level.setBlockAndUpdate(pos.north(z).below(), Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(pos.north(), Blocks.WATER.defaultBlockState());
+        t.runAfterDelay(60, () -> {
+            t.assertTrue(level.getBlockState(pos).is(Blocks.SKELETON_SKULL), "skull survives a piston and flowing water");
+            t.assertTrue(java.util.stream.Stream.of(pos.north(2), pos.north().east(), pos.north().west())
+                    .anyMatch(next -> !level.getFluidState(next).isEmpty()), "the water really flowed");
+            level.removeBlock(pos.north(), false);
+            level.removeBlock(pos.west(2), false);
+            level.removeBlock(pos, false);
+            t.succeed();
+        });
+    }
+
     @GameTest
     public void markerExpiresWithoutDrops(GameTestHelper t) {
         var level = t.getLevel();

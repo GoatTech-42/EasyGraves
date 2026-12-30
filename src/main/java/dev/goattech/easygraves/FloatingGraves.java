@@ -217,7 +217,11 @@ public final class FloatingGraves {
             hovered = current;
             if (current != null) current.hover().accept(true);
         }
-        for (var update : live) update.run();
+        for (var update : live) {
+            update.run();
+            // A countdown refresh replaces this screen; drawing anything else would leave it floating.
+            if (OPEN.get(player) != this) return;
+        }
         if (!packets.isEmpty()) {
             player.connection.send(new ClientboundBundlePacket(List.copyOf(packets)));
             packets.clear();
@@ -249,7 +253,7 @@ public final class FloatingGraves {
         if (view.previous() != null) button(40, 522, 100, 40, "Previous", false, view.previous());
         if (view.next() != null) button(148, 522, 100, 40, "Next", false, view.next());
         if (view.max() > 0) left(266, 542, (view.current() + 1) + " / " + (view.max() + 1), 16, MUTED, false);
-        centered(view.grave() == null ? 520 : 329, 570, "Sneak to close", 14, MUTED, false);
+        centered(view.grave() == null ? 520 : 329, 552, "Sneak to close", 17, MUTED, false);
         var proxy = DisplayEntities.interaction(level);
         var metadata = new CompoundTag();
         metadata.putFloat("width", 3f);
