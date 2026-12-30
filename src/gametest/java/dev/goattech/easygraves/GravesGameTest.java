@@ -238,7 +238,11 @@ public final class GravesGameTest {
             if (Files.exists(preFixture)) Files.move(preFixture, save);
         }
         // Use the same menu path as /graves classic after a removed marker.
-        GraveMenu.show(heir, true, 0, null);
+        // No EasyEconomy pack is installed in this fixture: the default is the vanilla chest.
+        GraveMenu.show(heir, false, 0, null);
+        t.assertTrue(heir.containerMenu instanceof net.minecraft.world.inventory.ChestMenu, "standalone defaults to chest");
+        var row = heir.containerMenu.getSlot(10).getItem().getHoverName().getString();
+        t.assertTrue(row.contains("Deleted in ") && !row.contains(","), "list shows time, not coordinates");
         heir.containerMenu.clicked(10, 0, ContainerInput.PICKUP, heir);
         heir.containerMenu.clicked(28, 0, ContainerInput.PICKUP, heir);
         t.assertTrue(!EasyGraves.claim(heir, grave), "claim cannot pay twice");

@@ -16,89 +16,180 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+/** Builds what a grave screen shows. No screen ever carries a grave's position. */
 final class GraveMenu {
-    private static final int PAGE_SIZE = 12;
-    record Entry(ItemStack icon, String label, Runnable action) { }
-    record Page(String title, String subtitle, List<Entry> cells, List<Entry> buttons) { }
+    static final int FLOATING_GRAVES = 5, FLOATING_ITEMS = 28, CHEST_PAGE = 12;
+
+    record Row(GraveBook.Grave grave, Runnable open) { }
+
+    /** grave == null is the list screen. recover == null means the player is too far away. */
+    record View(List<Row> rows, GraveBook.Grave grave, List<ItemStack> items, int current, int max,
+                Runnable previous, Runnable next, Runnable back, Runnable recover, Runnable refresh) {
+        String title() { return grave == null ? "Your graves" : "Grave contents"; }
+    }
 
     static void show(ServerPlayer player, boolean classic, int page, UUID selected) {
         if (!player.isAlive() || player.hasDisconnected() || player.isSpectator()) return;
         FloatingGraves.close(player);
         var data = GraveData.of(player);
         if (data.locked()) return;
-        var grave = selected == null ? null : data.book.get(selected);
-        var saved = data.book.snapshot();
+        boolean floating = !classic && FloatingGraves.available(player);
+        var view = view(player, data, classic, floating, page, selected);
+        // Close our own classic screen before switching views, not someone else's container.
+        if (player.containerMenu instanceof Classic) player.closeContainer();
+        if (floating) {
+            if (FloatingGraves.open(player, view)) return;
+            view = view(player, data, classic, false, page, selected);
+        }
+        if (player.containerMenu == player.inventoryMenu) {
+            var screen = view;
+            player.openMenu(new SimpleMenuProvider((syncId, inventory, viewer) -> new Classic(syncId, player, screen),
+                    Component.literal(view.title())));
+        }
+    }
+
+    private static View view(ServerPlayer player, GraveData data, boolean classic, boolean floating, int page, UUID selected) {
+        var found = selected == null ? null : data.book.get(selected);
+        var grave = found == null || found.remainingMillis() == 0 ? null : found;
+        var saved = data.book.snapshot().stream().filter(g -> g.remainingMillis() > 0).toList();
         int count = grave == null ? saved.size() : grave.items().size();
-        int max = Math.max(0, (count - 1) / PAGE_SIZE);
+        int size = !floating ? CHEST_PAGE : grave == null ? FLOATING_GRAVES : FLOATING_ITEMS;
+        int max = Math.max(0, (count - 1) / size);
         int current = Math.clamp(page, 0, max);
-        var cells = new ArrayList<Entry>();
-        for (int i = current * PAGE_SIZE; i < Math.min(count, (current + 1) * PAGE_SIZE); i++) {
+        var rows = new ArrayList<Row>();
+        var items = new ArrayList<ItemStack>();
+        for (int i = current * size; i < Math.min(count, (current + 1) * size); i++) {
             if (grave == null) {
                 var row = saved.get(i);
-                cells.add(entry(Items.CHEST, coordinates(row), () -> show(player, classic, 0, row.id())));
+                rows.add(new Row(row, () -> show(player, classic, 0, row.id())));
             } else {
-                var stack = grave.items().get(i);
-                cells.add(new Entry(stack.copy(), stack.getHoverName().getString() + " ×" + stack.getCount(), null));
-            }
-        }
-        var buttons = new ArrayList<Entry>();
-        if (grave != null) {
-            buttons.add(entry(Items.ARROW, "Your graves", () -> show(player, classic, 0, null)));
-            if (grave.near(player.level().dimension().identifier(), player.blockPosition())) {
-                buttons.add(entry(Items.HOPPER, "Recover items", () -> {
-                    EasyGraves.claim(player, grave);
-                    show(player, classic, current, grave.id());
-                }));
+                items.add(grave.items().get(i).copy());
             }
         }
         UUID id = grave == null ? null : grave.id();
-        if (current > 0) buttons.add(entry(Items.ARROW, "Previous", () -> show(player, classic, current - 1, id)));
-        if (current < max) buttons.add(entry(Items.ARROW, "Next", () -> show(player, classic, current + 1, id)));
-        String title = grave == null ? "Your graves" : "Grave contents";
-        String subtitle = grave == null ? (count == 0 ? "No graves to recover" : count + " to recover") : coordinates(grave) + "  ·  " + grave.experience() + " XP";
-        if (max > 0) subtitle += "  ·  " + (current + 1) + "/" + (max + 1);
-        var screen = new Page(title, subtitle, List.copyOf(cells), List.copyOf(buttons));
-        // Close our own classic screen before switching views, not someone else's container.
-        if (player.containerMenu instanceof Classic) player.closeContainer();
-        if (!classic && FloatingGraves.open(player, screen)) return;
-        if (player.containerMenu == player.inventoryMenu) {
-            player.openMenu(new SimpleMenuProvider((syncId, inventory, viewer) -> new Classic(syncId, player, screen),
-                    Component.literal(title)));
+        Runnable previous = current > 0 ? () -> show(player, classic, current - 1, id) : null;
+        Runnable next = current < max ? () -> show(player, classic, current + 1, id) : null;
+        Runnable back = grave == null ? null : () -> show(player, classic, 0, null);
+        Runnable recover = null;
+        if (grave != null && grave.near(player.level().dimension().identifier(), player.blockPosition())) {
+            recover = () -> {
+                EasyGraves.claim(player, grave);
+                show(player, classic, current, grave.id());
+            };
         }
+        return new View(List.copyOf(rows), grave, List.copyOf(items), current, max,
+                previous, next, back, recover, () -> show(player, classic, current, id));
     }
 
-    static String coordinates(GraveBook.Grave grave) {
-        var position = grave.pos();
-        String place = grave.dimension().getPath().replace('_', ' ');
-        return place + "  " + position.getX() + ", " + position.getY() + ", " + position.getZ();
+    static String clock(long millis) {
+        if (millis == Long.MAX_VALUE) return "No limit";
+        long seconds = (millis + 999) / 1000;
+        return seconds / 60 + ":" + (seconds % 60 < 10 ? "0" : "") + seconds % 60;
     }
 
-    private static Entry entry(Item item, String label, Runnable action) {
-        var icon = new ItemStack(item);
-        icon.set(DataComponents.CUSTOM_NAME, Component.literal(label));
-        return new Entry(icon, label, action);
+    static String world(GraveBook.Grave grave) {
+        return switch (grave.dimension().getPath()) {
+            case "overworld" -> "Overworld";
+            case "the_nether" -> "The Nether";
+            case "the_end" -> "The End";
+            default -> grave.dimension().getPath().replace('_', ' ');
+        };
+    }
+
+    static String summary(GraveBook.Grave grave) {
+        int stacks = grave.items().size();
+        return stacks + (stacks == 1 ? " stack" : " stacks") + " · " + grave.experience() + " XP";
     }
 
     private static final class Classic extends ChestMenu {
         private final ServerPlayer viewer;
+        private final SimpleContainer display;
+        private final View view;
         private final Runnable[] clicks = new Runnable[36];
+        private final String[] rowLabels = new String[CHEST_PAGE];
+        private String status = "";
+        private boolean clearedExpiredContents;
 
-        Classic(int syncId, ServerPlayer player, Page page) {
-            this(syncId, player, page, new SimpleContainer(36));
+        Classic(int syncId, ServerPlayer player, View view) {
+            this(syncId, player, view, new SimpleContainer(36));
         }
 
-        Classic(int syncId, ServerPlayer player, Page page, SimpleContainer display) {
+        Classic(int syncId, ServerPlayer player, View view, SimpleContainer display) {
             super(MenuType.GENERIC_9x4, syncId, player.getInventory(), display, 4);
             this.viewer = player;
-            for (int i = 0; i < page.cells().size(); i++) put(display, 10 + i % 6 + 9 * (i / 6), page.cells().get(i));
-            for (int i = 0; i < page.buttons().size(); i++) put(display, 27 + i, page.buttons().get(i));
-            var status = entry(Items.PAPER, page.subtitle(), null);
-            put(display, 4, status);
+            this.view = view;
+            this.display = display;
+            for (int i = 0; i < view.items().size(); i++) display.setItem(cellSlot(i), view.items().get(i).copy());
+            int slot = 27;
+            if (view.back() != null) put(slot++, Items.ARROW, "All graves", view.back());
+            if (view.recover() != null) put(slot++, Items.HOPPER, "Recover items", view.recover());
+            if (view.previous() != null) put(slot++, Items.ARROW, "Previous", view.previous());
+            if (view.next() != null) put(slot, Items.ARROW, "Next", view.next());
+            status();
         }
 
-        private void put(SimpleContainer container, int slot, Entry entry) {
-            container.setItem(slot, entry.icon().copy());
-            clicks[slot] = entry.action();
+        private static String label(GraveBook.Grave grave) {
+            return world(grave) + " · " + summary(grave) + " · " + time(grave);
+        }
+
+        private static String time(GraveBook.Grave grave) {
+            long left = grave.remainingMillis();
+            return left == 0 ? "Deleted" : left == Long.MAX_VALUE ? "No time limit" : "Deleted in " + clock(left);
+        }
+
+        private static int cellSlot(int index) { return 10 + index % 6 + 9 * (index / 6); }
+
+        private void status() {
+            boolean any = false;
+            for (int i = 0; i < view.rows().size(); i++) {
+                var row = view.rows().get(i);
+                int slot = cellSlot(i);
+                if (row.grave().remainingMillis() == 0) {
+                    if (rowLabels[i] != null) {
+                        rowLabels[i] = null;
+                        clicks[slot] = null;
+                        display.setItem(slot, ItemStack.EMPTY);
+                    }
+                } else {
+                    any = true;
+                    String next = label(row.grave());
+                    if (!next.equals(rowLabels[i])) {
+                        rowLabels[i] = next;
+                        put(slot, Items.SKELETON_SKULL, next, row.open());
+                    }
+                }
+            }
+            boolean expired = view.grave() != null && view.grave().remainingMillis() == 0;
+            if (expired && !clearedExpiredContents) {
+                clearedExpiredContents = true;
+                for (int i = 0; i < view.items().size(); i++) display.setItem(cellSlot(i), ItemStack.EMPTY);
+                // Back/previous/next still work; Recover is always the second control.
+                if (view.recover() != null) {
+                    clicks[28] = null;
+                    display.setItem(28, ItemStack.EMPTY);
+                }
+            }
+            String text = expired ? "Grave expired. Items and XP were deleted."
+                    : view.grave() != null ? time(view.grave()) + " · " + view.grave().experience() + " XP"
+                    : !any ? "No graves to recover" : "Unclaimed graves are deleted when time runs out";
+            if (view.max() > 0) text += " · " + (view.current() + 1) + "/" + (view.max() + 1);
+            if (!text.equals(status)) {
+                status = text;
+                put(4, Items.CLOCK, text, null);
+            }
+        }
+
+        private void put(int slot, Item item, String name, Runnable action) {
+            var icon = new ItemStack(item);
+            icon.set(DataComponents.CUSTOM_NAME, Component.literal(name));
+            display.setItem(slot, icon);
+            clicks[slot] = action;
+        }
+
+        // Runs every tick while open, so the countdown stays live in the chest too.
+        @Override public void broadcastChanges() {
+            if (view != null) status();
+            super.broadcastChanges();
         }
 
         @Override public boolean stillValid(Player player) { return player == viewer && player.isAlive() && !player.isSpectator(); }

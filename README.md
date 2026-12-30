@@ -2,11 +2,11 @@
 
 # EasyGraves
 
-Server-side graves for Minecraft 26.1.2, 26.2, 26.3, 26.4 and 26.4.1 on Fabric. When you die, the items that would normally drop and the XP vanilla would drop (7 points per level, at most 100) go into an owner-only grave. Unclaimed items and XP are deleted after 10 minutes, even during logout or a server stop. No client mod or custom resource pack is needed.
+Server-side graves for Minecraft 26.1.2, 26.2, 26.3, 26.4 and 26.4.1 on Fabric. When you die, the items that would normally drop and the XP vanilla would drop (7 points per level, at most 100) go into an owner-only grave. Unclaimed items and XP are deleted after 10 minutes, even during logout or a server stop. No client mod is needed. EasyGraves does not send its own resource pack.
 
 ## In game
 
-- `/graves` opens your grave list. `/graves classic` always uses a standard chest screen. Bedrock players connected through Geyser/Floodgate get the chest screen by default.
+- `/graves` opens your grave list. `/graves classic` always uses a standard chest screen. The floating menus reuse the EasyEconomy resource pack on compatible Java clients. Standalone servers, Bedrock clients, and Java clients without the loaded pack use the chest screen.
 - Right-click a grave marker to see its contents. Sneak and right-click it, or try to break it, to pick up what fits in your inventory. Armor and offhand items return to their original slots if those slots are empty. They go to inventory otherwise. Overflow stays in the grave. You have to be within eight blocks in the same dimension to recover anything.
 - Dying gives you no item or location hint. Return to where you died to find the skull. Use `/graves` to check your graves.
 - `keepInventory` and Curse of Vanishing still use the vanilla rules. A death that would drop no items does not create an XP-only grave.
@@ -25,6 +25,6 @@ Player data stores EasyGraves format `easygraves_v1` and the Minecraft item data
 ./gradlew -PmcTarget=26.4.1 build runServerGameTest
 ```
 
-Omit `-PmcTarget` for the 26.4.1 default. The Fabric test suite checks item codecs, capacity, stale claims, range, dimension, XP and expiry. It runs actual death and respawn code on a disposable world and checks the marker, stored inventory, another player's denial, XP, encoding failure, repeat deaths, marker serialization and removal, a failed claim save, a fresh load of the committed player save, full-inventory overflow, equipment recovery, and repeat claims. Its report is in `build/gametest-server/<version>/reports/report.xml`. The standard Java client menu and Bedrock fallback still need real-client checks before deployment.
+Omit `-PmcTarget` for the 26.4.1 default. The Fabric test suite checks item codecs, capacity, stale claims, range, dimension, XP and expiry. It runs actual death and respawn code on a disposable world and checks the marker, stored inventory, another player's denial, XP, encoding failure, repeat deaths, marker serialization and removal, a failed claim save, a fresh load of the committed player save, full-inventory overflow, equipment recovery, and repeat claims. Its report is in `build/gametest-server/<version>/reports/report.xml`. 
 
 Source available under [MITNC-1.0](LICENSE).
