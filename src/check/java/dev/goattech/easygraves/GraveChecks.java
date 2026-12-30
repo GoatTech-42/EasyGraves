@@ -67,6 +67,31 @@ public final class GraveChecks {
                 "XP is removed only once and blocked items remain");
         require(restored.claimWithExperience(credited.id(), dimension, loc, full, credited).experience() == 0,
                 "old preview cannot reclaim XP");
+        require(Experience.deathReward(0) == 0 && Experience.deathReward(4) == 28
+                && Experience.deathReward(14) == 98 && Experience.deathReward(15) == 100, "vanilla death levels and cap");
+
+        var now = new java.util.concurrent.atomic.AtomicLong(1_800_000_000_000L);
+        var timed = new GraveBook(List.of(), now::get);
+        var timedGrave = timed.bury(dimension, loc, List.of(new ItemStack(Items.DIAMOND, 3)), 28);
+        var deadline = now.get() + 600_000;
+        require(timedGrave.expiresAt() == deadline, "exact ten minute lifetime");
+        var persisted = GraveBook.CODEC.encodeStart(ops, timed.snapshot()).getOrThrow();
+        now.set(deadline - 1);
+        var restart = new GraveBook(GraveBook.CODEC.parse(ops, persisted).getOrThrow(), now::get);
+        require(restart.get(timedGrave.id()) != null, "not deleted early on restart");
+        ItemStack[] almostFull = {new ItemStack(Items.DIAMOND, 63)};
+        var partial = restart.claimWithExperience(timedGrave.id(), dimension, loc, almostFull, timedGrave);
+        require(partial.items() == 1 && partial.experience() == 28, "claim before deadline credits only what fits and the XP once");
+        var remaining = restart.get(timedGrave.id());
+        require(remaining.expiresAt() == deadline && remaining.experience() == 0 && remaining.items().getFirst().getCount() == 2,
+                "partial claim does not reset timer or XP");
+        persisted = GraveBook.CODEC.encodeStart(ops, restart.snapshot()).getOrThrow();
+        now.set(deadline);
+        restart = new GraveBook(GraveBook.CODEC.parse(ops, persisted).getOrThrow(), now::get);
+        ItemStack[] empty = {ItemStack.EMPTY};
+        var expired = restart.claimWithExperience(remaining.id(), dimension, loc, empty, remaining);
+        require(expired.items() == 0 && expired.experience() == 0 && empty[0].isEmpty() && restart.snapshot().isEmpty(),
+                "stale view at deadline after restart cannot recover its leftovers or XP");
         System.out.println("Grave checks passed: persistence, scope, capacity, stale and repeated claims");
     }
 

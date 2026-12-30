@@ -49,7 +49,7 @@ public final class GravesGameTest {
     }
 
     @GameTest
-    public void repeatDeathDoesNotBuryCompass(GameTestHelper t) {
+    public void respawnGivesNoItemAndRepeatDeathKeepsBothGraves(GameTestHelper t) {
         var player = addPlayer(t);
         var position = new BlockPos(0, 1, 0);
         t.setBlock(position.below(), Blocks.STONE);
@@ -60,15 +60,14 @@ public final class GravesGameTest {
         var list = player.level().getServer().getPlayerList();
         var respawned = list.respawn(player, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
         t.moveTo(respawned, position);
-        t.assertTrue(respawned.getInventory().getNonEquipmentItems().stream().anyMatch(GraveMarker::compass), "death issued a tagged compass");
+        t.assertTrue(respawned.getInventory().isEmpty(), "respawn hands out no compass or other item");
         respawned.getInventory().add(new ItemStack(Items.DIAMOND));
         respawned.getInventory().add(new ItemStack(Items.COMPASS));
         respawned.setHealth(0);
         respawned.die(respawned.damageSources().genericKill());
         var graves = GraveData.of(respawned).book.snapshot();
         t.assertTrue(graves.size() == 2, "second death created a new grave");
-        t.assertTrue(graves.getFirst().items().stream().noneMatch(GraveMarker::compass), "tagged compass does not enter a grave");
-        t.assertTrue(graves.getFirst().items().stream().anyMatch(stack -> stack.is(Items.COMPASS)), "ordinary compass is retained");
+        t.assertTrue(graves.getFirst().items().stream().anyMatch(stack -> stack.is(Items.COMPASS)), "a player's own compass is retained like any item");
         t.succeed();
     }
 
@@ -109,8 +108,26 @@ public final class GravesGameTest {
         t.assertTrue(EasyGraves.claim(heir, GraveData.of(heir).book.get(grave.id())) && inventory.getItem(1).is(Items.IRON_CHESTPLATE),
                 "blocked armor recovers to inventory after room is made");
         t.assertTrue(heir.getItemBySlot(EquipmentSlot.CHEST).is(Items.LEATHER_CHESTPLATE)
-                        && Experience.points(heir.experienceLevel, heir.experienceProgress, heir.getXpNeededForNextLevel()) == 50,
+                        && Experience.points(heir.experienceLevel, heir.experienceProgress, heir.getXpNeededForNextLevel()) == 28,
                 "equipped gear and exact XP are unchanged after the rest is claimed");
+        t.succeed();
+    }
+
+    @GameTest
+    public void markerExpiresWithoutDrops(GameTestHelper t) {
+        var level = t.getLevel();
+        var pos = t.absolutePos(new BlockPos(0, 1, 0));
+        long deadline = System.currentTimeMillis() + 15_000;
+        t.assertTrue(GraveMarker.place(level, pos, java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), deadline),
+                "created an active skull");
+        GraveMarker.expireMarkers(deadline - 1);
+        t.assertTrue(level.getBlockState(pos).is(Blocks.SKELETON_SKULL), "skull remains before its deadline");
+        GraveMarker.expireMarkers(deadline);
+        t.assertTrue(level.isEmptyBlock(pos), "expired marker disappears");
+        var box = new net.minecraft.world.phys.AABB(pos.getX(), pos.getY(), pos.getZ(), pos.getX() + 1, pos.getY() + 1, pos.getZ() + 1).inflate(1);
+        t.assertTrue(level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).isEmpty()
+                && level.getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class, box).isEmpty(),
+                "expiry does not drop any items or XP");
         t.succeed();
     }
 
@@ -131,7 +148,7 @@ public final class GravesGameTest {
         var book = GraveData.of(dead).book;
         t.assertTrue(book.snapshot().size() == 1, "death routed into exactly one grave");
         var grave = book.snapshot().getFirst();
-        t.assertTrue(grave.experience() == 50, "full points stored");
+        t.assertTrue(grave.experience() == 28, "vanilla death reward is 28 points, not the 50-point balance");
         t.assertTrue(dead.wasExperienceConsumed(), "no second XP payment from drops");
         t.assertTrue(dead.getInventory().isEmpty(), "inventory and armor moved");
         var marker = t.getLevel().getBlockEntity(grave.pos());
@@ -144,7 +161,8 @@ public final class GravesGameTest {
                 BlockEntity.getPosFromTag(liveChunk.getPos(), tag))).anyMatch(tag -> {
             var restored = BlockEntity.loadStatic(grave.pos(), state, tag, level.registryAccess());
             return restored instanceof GraveMarker.MarkedSkull s && s.easygraves$marker() != null
-                    && s.easygraves$marker().grave().equals(grave.id());
+                    && s.easygraves$marker().grave().equals(grave.id())
+                    && s.easygraves$marker().expiresAt() == grave.expiresAt();
         });
         t.assertTrue(reloaded, "vanilla chunk serialization and skull loading preserve grave ID");
         t.assertTrue(net.minecraft.world.level.block.Block.getDrops(state, level, grave.pos(), marker, null, ItemStack.EMPTY).isEmpty(),
@@ -169,7 +187,7 @@ public final class GravesGameTest {
             t.assertTrue(heir.getInventory().countItem(Items.DIAMOND) == 0 && heir.totalExperience == 0 && heir.getScore() == oldScore
                             && heir.getItemBySlot(EquipmentSlot.CHEST).isEmpty() && heir.getOffhandItem().isEmpty(),
                     "failed commit restores items, XP and score");
-            t.assertTrue(GraveData.of(heir).book.get(grave.id()).experience() == 50, "failed commit restores the grave");
+            t.assertTrue(GraveData.of(heir).book.get(grave.id()).experience() == 28, "failed commit restores the grave");
         } finally {
             Files.delete(blockRename);
             Files.delete(save);
@@ -183,7 +201,7 @@ public final class GravesGameTest {
         t.assertTrue(heir.getInventory().countItem(Items.DIAMOND) == 7, "exact item count returned");
         t.assertTrue(heir.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE), "original armor slot restored");
         t.assertTrue(heir.getOffhandItem().is(Items.SHIELD), "original offhand restored");
-        t.assertTrue(Experience.points(heir.experienceLevel, heir.experienceProgress, heir.getXpNeededForNextLevel()) == 50, "exact XP returned");
+        t.assertTrue(Experience.points(heir.experienceLevel, heir.experienceProgress, heir.getXpNeededForNextLevel()) == 28, "exact XP returned");
         var nbt = t.getLevel().getServer().getPlayerList().loadPlayerData(new NameAndId(heir.getGameProfile())).orElseThrow();
         var loaderProfile = new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "reload-fixture");
         var fresh = new net.minecraft.server.level.ServerPlayer(level.getServer(), level, loaderProfile, heir.clientInformation());
@@ -191,7 +209,7 @@ public final class GravesGameTest {
         t.assertTrue(fresh.getInventory().countItem(Items.DIAMOND) == 7
                         && fresh.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE) && fresh.getOffhandItem().is(Items.SHIELD),
                 "fresh player loads exact items from committed save, without a logout save");
-        t.assertTrue(Experience.points(fresh.experienceLevel, fresh.experienceProgress, fresh.getXpNeededForNextLevel()) == 50,
+        t.assertTrue(Experience.points(fresh.experienceLevel, fresh.experienceProgress, fresh.getXpNeededForNextLevel()) == 28,
                 "fresh player loads exact XP");
         var backup = NbtIo.readCompressed(save.resolveSibling(save.getFileName() + "_old"), NbtAccounter.unlimitedHeap());
         t.assertTrue(backup.equals(nbt), "backup snapshot matches the committed claim");

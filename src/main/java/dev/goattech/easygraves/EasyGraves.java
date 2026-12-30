@@ -65,24 +65,21 @@ public final class EasyGraves implements ModInitializer {
         var inventory = player.getInventory();
         var stacks = new ArrayList<>(inventory.getNonEquipmentItems());
         var equipped = equipment(player);
-        equipped.values().removeIf(GraveMarker::compass);
         var level = player.level();
         var pos = player.blockPosition();
         if (pos.getY() < level.getMinY() || pos.getY() > level.getMaxY()) {
             pos = new BlockPos(pos.getX(), Math.clamp(pos.getY(), level.getMinY(), level.getMaxY()), pos.getZ());
         }
-        stacks.removeIf(GraveMarker::compass);
         var marker = GraveMarker.findSpot(level, pos);
-        var planned = new GraveBook(data.book.snapshot());
-        var grave = planned.bury(level.dimension().identifier(), marker == null ? pos : marker, stacks, equipped,
-                Experience.points(player.experienceLevel, player.experienceProgress, player.getXpNeededForNextLevel()));
-        if (grave == null) {
-            // A compass is a view onto the book, not a recoverable item.
-            for (int i = 0; i < inventory.getContainerSize(); i++) {
-                if (GraveMarker.compass(inventory.getItem(i))) inventory.setItem(i, ItemStack.EMPTY);
-            }
+        if (marker == null) {
+            if (stacks.stream().anyMatch(s -> !s.isEmpty()) || equipped.values().stream().anyMatch(s -> !s.isEmpty()))
+                tell(player, "No safe place for a grave. Your items dropped normally.");
             return false;
         }
+        var planned = new GraveBook(data.book.snapshot());
+        int xp = player.wasExperienceConsumed() ? 0 : Experience.deathReward(player.experienceLevel);
+        var grave = planned.bury(level.dimension().identifier(), marker, stacks, equipped, xp);
+        if (grave == null) return false;
         try {
             GraveData.encode(planned, player.registryAccess());
         } catch (RuntimeException invalidItem) {
@@ -90,12 +87,15 @@ public final class EasyGraves implements ModInitializer {
             tell(player, "No new grave was made. Your items dropped normally.");
             return false;
         }
+        if (!GraveMarker.place(level, marker, player.getUUID(), grave.id(), grave.expiresAt())) {
+            tell(player, "No safe place for a grave. Your items dropped normally.");
+            return false;
+        }
         data.book = planned;
         inventory.clearContent();
         inventory.setChanged();
         player.skipDropExperience();
-        if (marker != null) GraveMarker.place(level, marker, player.getUUID(), grave.id());
-        tell(player, "Grave saved at " + GraveMenu.coordinates(grave) + ". Use /graves to find it.");
+        tell(player, "Grave created. Unclaimed items and XP are deleted after 10 minutes. Use /graves to check the time left.");
         return true;
     }
 
@@ -103,6 +103,11 @@ public final class EasyGraves implements ModInitializer {
         if (!player.isAlive() || player.isSpectator() || player.hasDisconnected()) return false;
         var data = GraveData.of(player);
         if (data.locked()) return false;
+        if (shown.remainingMillis() == 0) {
+            data.book.pruneExpired();
+            tell(player, "This grave has expired.");
+            return false;
+        }
         var inventory = player.getInventory();
         var before = data.book.snapshot();
         var planned = new GraveBook(before);

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.function.BiPredicate;
+import java.util.function.LongSupplier;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -16,10 +17,23 @@ import net.minecraft.world.item.ItemStack;
 
 /** The owner's inventory and this book are saved in the same player record. */
 public final class GraveBook {
+    static final long LIFETIME_MILLIS = 10 * 60 * 1_000L;
+    static final long LEGACY_NO_DEADLINE = Long.MAX_VALUE;
+    static final Codec<Long> DEADLINE_CODEC = Codec.LONG.validate(value -> value > 0
+            ? com.mojang.serialization.DataResult.success(value)
+            : com.mojang.serialization.DataResult.error(() -> "Invalid grave deadline"));
     public record Grave(UUID id, Identifier dimension, BlockPos pos, List<ItemStack> items, int experience,
-                        Map<EquipmentSlot, Integer> worn) {
+                        Map<EquipmentSlot, Integer> worn, long expiresAt) {
         Grave(UUID id, Identifier dimension, BlockPos pos, List<ItemStack> items, int experience) {
-            this(id, dimension, pos, items, experience, Map.of());
+            this(id, dimension, pos, items, experience, Map.of(), LEGACY_NO_DEADLINE);
+        }
+
+        long remainingMillis() {
+            return remainingAt(System.currentTimeMillis());
+        }
+
+        private long remainingAt(long now) {
+            return expiresAt == LEGACY_NO_DEADLINE ? LEGACY_NO_DEADLINE : Math.max(0, expiresAt - now);
         }
 
         // Stacks remain in the original list so saves without slot hints still recover every item.
@@ -41,7 +55,8 @@ public final class GraveBook {
                 ItemStack.CODEC.listOf().fieldOf("items").forGetter(Grave::items),
                 Codec.intRange(0, Integer.MAX_VALUE).optionalFieldOf("experience", 0).forGetter(Grave::experience),
                 Codec.unboundedMap(EquipmentSlot.CODEC, Codec.intRange(0, Integer.MAX_VALUE))
-                        .optionalFieldOf("worn", Map.of()).forGetter(Grave::worn)
+                        .optionalFieldOf("worn", Map.of()).forGetter(Grave::worn),
+                DEADLINE_CODEC.optionalFieldOf("expires_at", LEGACY_NO_DEADLINE).forGetter(Grave::expiresAt)
         ).apply(o, Grave::new));
 
         boolean near(Identifier world, BlockPos position) {
@@ -51,12 +66,27 @@ public final class GraveBook {
 
     static final Codec<List<Grave>> CODEC = Grave.CODEC.listOf();
     private final List<Grave> graves;
+    private final LongSupplier clock;
 
     GraveBook() { this(List.of()); }
-    GraveBook(List<Grave> graves) { this.graves = new ArrayList<>(graves); }
-    List<Grave> snapshot() { return List.copyOf(graves); }
+    GraveBook(List<Grave> graves) { this(graves, System::currentTimeMillis); }
+    GraveBook(List<Grave> graves, LongSupplier clock) {
+        this.graves = new ArrayList<>(graves);
+        this.clock = clock;
+    }
+
+    void pruneExpired() {
+        long now = clock.getAsLong();
+        graves.removeIf(grave -> grave.remainingAt(now) == 0);
+    }
+
+    List<Grave> snapshot() {
+        pruneExpired();
+        return List.copyOf(graves);
+    }
 
     Grave get(UUID id) {
+        pruneExpired();
         for (var grave : graves) if (grave.id().equals(id)) return grave;
         return null;
     }
@@ -86,7 +116,7 @@ public final class GraveBook {
             copies.add(entry.getValue().copy());
         }
         if (copies.isEmpty()) return null;
-        var grave = new Grave(UUID.randomUUID(), dimension, pos.immutable(), List.copyOf(copies), xp, Map.copyOf(hints));
+        var grave = new Grave(UUID.randomUUID(), dimension, pos.immutable(), List.copyOf(copies), xp, Map.copyOf(hints), clock.getAsLong() + LIFETIME_MILLIS);
         graves.addFirst(grave);
         return grave;
     }
@@ -140,7 +170,7 @@ public final class GraveBook {
         if (moved > 0 || grave.experience() > 0) {
             int index = graves.indexOf(grave);
             if (remaining.isEmpty()) graves.remove(index);
-            else graves.set(index, new Grave(id, world, grave.pos(), List.copyOf(remaining), 0, Map.copyOf(remainingHints)));
+            else graves.set(index, new Grave(id, world, grave.pos(), List.copyOf(remaining), 0, Map.copyOf(remainingHints), grave.expiresAt()));
         }
         return new Claim(moved, grave.experience());
     }

@@ -15,7 +15,6 @@ public final class GraveData {
 
     GraveBook book = new GraveBook();
     private CompoundTag unreadable;
-    int suppressCompassThrough = Integer.MIN_VALUE;
 
     public interface Holder { GraveData easygraves$data(); }
 
@@ -55,10 +54,13 @@ public final class GraveData {
 
     public void save(ValueOutput output) {
         if (unreadable != null) output.store(KEY, CompoundTag.CODEC, unreadable);
-        else if (!book.snapshot().isEmpty()) {
-            var child = output.child(KEY);
-            child.putInt(ITEM_VERSION, itemVersion());
-            child.store("graves", GraveBook.CODEC, book.snapshot());
+        else {
+            var active = book.snapshot();
+            if (!active.isEmpty()) {
+                var child = output.child(KEY);
+                child.putInt(ITEM_VERSION, itemVersion());
+                child.store("graves", GraveBook.CODEC, active);
+            }
         }
     }
 }
