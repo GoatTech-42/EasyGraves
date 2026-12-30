@@ -22,7 +22,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityTypes;
+
 import net.minecraft.world.entity.Interaction;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
@@ -251,7 +251,7 @@ public final class FloatingGraves {
             button((2 * i - page.buttons().size() + 1) * (buttonWidth + 12) / 2,
                     bottom - 44, buttonWidth, action.label(), action.label().equals("Recover items"), action.action());
         }
-        var proxy = new Interaction(EntityTypes.INTERACTION, level);
+        var proxy = DisplayEntities.interaction(level);
         var metadata = new CompoundTag();
         metadata.putFloat("width", 3f);
         metadata.putFloat("height", 3f);
@@ -294,7 +294,7 @@ public final class FloatingGraves {
         data.putInt("background", color);
         data.putInt("line_width", 1000);
         data.putBoolean("shadow", false);
-        var entity = new Display.TextDisplay(EntityTypes.TEXT_DISPLAY, level);
+        var entity = DisplayEntities.text(level);
         sendEntity(entity, data, point(x, y, depth), yaw + 180);
         return new Surface(entity, data, color);
     }
@@ -304,7 +304,7 @@ public final class FloatingGraves {
         var data = visual(.112f, .112f, .112f);
         data.store("item", ItemStack.CODEC, player.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), icon);
         data.putString("item_display", "gui");
-        sendEntity(new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, level), data, point(x, y, .043), yaw + 180);
+        sendEntity(DisplayEntities.item(level), data, point(x, y, .043), yaw + 180);
     }
 
     private static CompoundTag visual(float sx, float sy, float sz) {

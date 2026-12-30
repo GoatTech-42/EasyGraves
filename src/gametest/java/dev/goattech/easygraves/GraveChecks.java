@@ -2,29 +2,14 @@ package dev.goattech.easygraves;
 
 import java.util.List;
 import java.util.UUID;
-import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 public final class GraveChecks {
-    public static void main(String[] args) {
-        SharedConstants.tryDetectVersion();
-        Bootstrap.bootStrap();
-        var base = net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
-        var resources = new net.minecraft.server.packs.resources.MultiPackResourceManager(
-                net.minecraft.server.packs.PackType.SERVER_DATA, List.of(net.minecraft.server.packs.repository.ServerPacksSource.createVanillaPackSource().fullResources()));
-        var tags = net.minecraft.tags.TagLoader.loadTagsForExistingRegistries(resources, base);
-        var tagged = net.minecraft.tags.TagLoader.buildUpdatedLookups(base, tags);
-        var loaded = net.minecraft.resources.RegistryDataLoader.load(resources, tagged,
-                net.minecraft.resources.RegistryDataLoader.WORLD_REGISTRIES, Runnable::run).join();
-        var lookup = net.minecraft.core.HolderLookup.Provider.create(java.util.stream.Stream.concat(tagged.stream(), loaded.listRegistries()));
-        BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup).forEach(net.minecraft.core.component.DataComponentInitializers.PendingComponents::apply);
-        resources.close();
+    static void run(net.minecraft.core.HolderLookup.Provider lookup) {
         var ops = lookup.createSerializationContext(NbtOps.INSTANCE);
         var dimension = Identifier.withDefaultNamespace("overworld");
         var loc = new BlockPos(10, 60, 10);

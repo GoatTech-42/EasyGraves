@@ -184,7 +184,8 @@ public final class EasyGraves implements ModInitializer {
         var output = TagValueOutput.createWithContext(issues, player.registryAccess());
         player.saveWithoutId(output);
         var data = output.buildResult();
-        if (issues.hasErrors()) throw new IOException("Player data could not be encoded: " + issues.getReport());
+        String report = issues.getReport();
+        if (!report.isEmpty()) throw new IOException("Player data could not be encoded: " + report);
         var id = player.getStringUUID();
         replaceSave(folder.resolve(id + ".dat"), data);
         // Refresh the fallback with the committed state, not a claimable pre-claim copy.

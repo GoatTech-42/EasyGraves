@@ -1,6 +1,8 @@
+![EasyGraves banner](docs/banner.png)
+
 # EasyGraves
 
-Server-side graves for Minecraft 26.4.1 on Fabric. When you die, the items that would normally drop and the XP vanilla would drop (7 points per level, at most 100) go into an owner-only grave. Unclaimed items and XP are deleted after 10 minutes, even during logout or a server stop. No client mod or custom resource pack is needed.
+Server-side graves for Minecraft 26.1.2, 26.2, 26.3, 26.4 and 26.4.1 on Fabric. When you die, the items that would normally drop and the XP vanilla would drop (7 points per level, at most 100) go into an owner-only grave. Unclaimed items and XP are deleted after 10 minutes, even during logout or a server stop. No client mod or custom resource pack is needed.
 
 ## In game
 
@@ -13,17 +15,16 @@ The marker is a vanilla skull. It never replaces a solid block. If no nearby or 
 
 ## Install and upgrade
 
-Use Fabric Loader 0.20.1 or newer, Fabric API for 26.4.1 and Java 25. Stop the server before changing mods. EasyGraves doesn't run beside Universal Graves and does not import its saved graves. Recover existing graves before switching and retain a stopped-server backup with the old mod and world data. EasyGraves does not currently provide a server-wide admin grave list, admin bypass, remote breaking/unlocking, protection removal, or creative-only teleport. The current build is for sandbox testing, not a production migration.
+Use Java 25, Fabric Loader 0.20.1 or newer, and Fabric API for your Minecraft version. Choose the EasyGraves jar that exactly matches your version. Stop the server before changing mods. EasyGraves doesn't run beside Universal Graves and does not import its saved graves. Recover existing graves before switching and retain a stopped-server backup with the old mod and world data. EasyGraves does not currently provide a server-wide admin grave list, admin bypass, remote breaking/unlocking, protection removal, or creative-only teleport. The current build is for sandbox testing, not a production migration.
 
 Player data stores EasyGraves format `easygraves_v1` and the Minecraft item data version. Minecraft's built-in world upgrades do not migrate the mod's nested item list. Before changing Minecraft versions or removing item-providing mods, recover all graves or use a separately tested migration and keep a stopped-server backup. This build reads earlier 26.4.1 sandbox data without an item version. Legacy sandbox graves with no recorded deadline retain their contents rather than being deleted on upgrade; new graves always have a ten-minute deadline. Unknown item versions or unreadable grave data are kept intact and locked rather than silently cleared. A successful claim refreshes the vanilla `.dat_old` backup with the same committed state. If a backup refresh fails, the primary claim remains committed and the failure is logged. Only restore player and world data together from a consistent backup.
 
 ## Build and test
 
 ```sh
-./gradlew build
-./gradlew runServerGameTest
+./gradlew -PmcTarget=26.4.1 build runServerGameTest
 ```
 
-`build` compiles the mod and checks item codecs, capacity, stale claims, range, dimension and XP. The Fabric GameTest runs actual death and respawn code on a disposable world and checks the marker, stored inventory, another player's denial, XP, encoding failure, repeat deaths, marker serialization and removal, a failed claim save, a fresh load of the committed player save, full-inventory overflow, equipment recovery, and repeat claims. Its report is in `build/gametest-server/reports/report.xml`. The standard Java client menu and Bedrock fallback still need real-client checks before deployment.
+Omit `-PmcTarget` for the 26.4.1 default. The Fabric test suite checks item codecs, capacity, stale claims, range, dimension, XP and expiry. It runs actual death and respawn code on a disposable world and checks the marker, stored inventory, another player's denial, XP, encoding failure, repeat deaths, marker serialization and removal, a failed claim save, a fresh load of the committed player save, full-inventory overflow, equipment recovery, and repeat claims. Its report is in `build/gametest-server/<version>/reports/report.xml`. The standard Java client menu and Bedrock fallback still need real-client checks before deployment.
 
 Source available under [MITNC-1.0](LICENSE).

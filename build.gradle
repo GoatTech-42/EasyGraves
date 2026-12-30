@@ -2,15 +2,24 @@ plugins {
     id 'net.fabricmc.fabric-loom' version '1.20.0-alpha.37'
 }
 
-version = '0.1.6+mc26.4.1'
+def gameVersion = providers.gradleProperty('mcTarget').getOrElse('26.4.1')
+def fabricApiVersions = [
+    '26.1.2': '0.155.5+26.1.2',
+    '26.2': '0.161.2+26.2',
+    '26.3': '0.170.0+26.3',
+    '26.4': '0.169.4+26.4',
+    '26.4.1': '0.170.1+26.4.1',
+]
+if (!fabricApiVersions.containsKey(gameVersion)) throw new GradleException("Unsupported Minecraft target: ${gameVersion}")
+version = "0.1.6+mc${gameVersion}"
 group = 'dev.goattech'
 
 repositories { mavenCentral() }
 
 dependencies {
-    minecraft 'com.mojang:minecraft:26.4.1'
+    minecraft "com.mojang:minecraft:${gameVersion}"
     implementation 'net.fabricmc:fabric-loader:0.20.1'
-    implementation 'net.fabricmc.fabric-api:fabric-api:0.170.1+26.4.1'
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabricApiVersions[gameVersion]}"
 }
 
 tasks.withType(JavaCompile).configureEach { options.release = 25 }
@@ -21,25 +30,12 @@ java {
 
 processResources {
     inputs.property 'version', project.version
-    filesMatching('fabric.mod.json') { expand version: project.version }
+    inputs.property 'minecraft', gameVersion
+    inputs.property 'fabricApi', fabricApiVersions[gameVersion]
+    filesMatching('fabric.mod.json') { expand version: project.version, minecraft: gameVersion, fabricApi: fabricApiVersions[gameVersion] }
 }
 
 jar { from('LICENSE') }
-
-sourceSets {
-    checks {
-        java.srcDir 'src/check/java'
-        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
-        runtimeClasspath += sourceSets.main.runtimeClasspath
-    }
-}
-
-tasks.register('graveChecks', JavaExec) {
-    dependsOn checksClasses
-    classpath = sourceSets.checks.runtimeClasspath
-    mainClass = 'dev.goattech.easygraves.GraveChecks'
-}
-check.dependsOn graveChecks
 
 sourceSets {
     gametest {
@@ -58,7 +54,7 @@ loom {
             server()
             name 'Grave GameTest server'
             source sourceSets.gametest
-            runDir 'build/gametest-server'
+            runDir "build/gametest-server/${gameVersion}"
             vmArg '-Dfabric-api.gametest'
             vmArg '-Dfabric-api.gametest.report-file=reports/report.xml'
             vmArg '-Xmx640m'

@@ -19,6 +19,10 @@ import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.util.ProblemReporter;
 
 public final class GravesGameTest {
+    private static void move(GameTestHelper t, net.minecraft.server.level.ServerPlayer player, BlockPos pos) {
+        player.snapTo(t.absoluteVec(net.minecraft.world.phys.Vec3.atBottomCenterOf(pos)));
+    }
+
     private static net.minecraft.server.level.ServerPlayer addPlayer(GameTestHelper t) {
         var level = t.getLevel();
         var profile = new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "probe-" + java.util.UUID.randomUUID().toString().substring(0, 8));
@@ -31,11 +35,17 @@ public final class GravesGameTest {
     }
 
     @GameTest
+    public void ledgerChecks(GameTestHelper t) {
+        GraveChecks.run(t.getLevel().registryAccess());
+        t.succeed();
+    }
+
+    @GameTest
     public void invalidItemLeavesDeathStateUntouched(GameTestHelper t) {
         var player = addPlayer(t);
         var position = new BlockPos(0, 1, 0);
         t.setBlock(position.below(), Blocks.STONE);
-        t.moveTo(player, position);
+        move(t, player, position);
         var malformed = new ItemStack(Items.DIAMOND, 100);
         player.getInventory().setItem(0, malformed);
         player.giveExperiencePoints(23);
@@ -53,13 +63,13 @@ public final class GravesGameTest {
         var player = addPlayer(t);
         var position = new BlockPos(0, 1, 0);
         t.setBlock(position.below(), Blocks.STONE);
-        t.moveTo(player, position);
+        move(t, player, position);
         player.getInventory().setItem(0, new ItemStack(Items.STICK));
         player.setHealth(0);
         player.die(player.damageSources().genericKill());
         var list = player.level().getServer().getPlayerList();
         var respawned = list.respawn(player, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
-        t.moveTo(respawned, position);
+        move(t, respawned, position);
         t.assertTrue(respawned.getInventory().isEmpty(), "respawn hands out no compass or other item");
         respawned.getInventory().add(new ItemStack(Items.DIAMOND));
         respawned.getInventory().add(new ItemStack(Items.COMPASS));
@@ -76,7 +86,7 @@ public final class GravesGameTest {
         var dead = addPlayer(t);
         var position = new BlockPos(0, 1, 0);
         t.setBlock(position.below(), Blocks.STONE);
-        t.moveTo(dead, position);
+        move(t, dead, position);
         dead.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
         dead.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
         dead.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
@@ -85,7 +95,7 @@ public final class GravesGameTest {
         dead.die(dead.damageSources().genericKill());
         var list = dead.level().getServer().getPlayerList();
         var heir = list.respawn(dead, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
-        t.moveTo(heir, position);
+        move(t, heir, position);
         var inventory = heir.getInventory();
         for (int i = 0; i < inventory.getNonEquipmentItems().size(); i++) inventory.setItem(i, new ItemStack(Items.DIRT, 64));
         inventory.setItem(0, new ItemStack(Items.DIAMOND, 62));
@@ -139,9 +149,9 @@ public final class GravesGameTest {
         var killer = addPlayer(t);
         var plain = addPlayer(t);
         var buried = addPlayer(t);
-        t.moveTo(killer, new BlockPos(3, 1, 0));
-        t.moveTo(plain, vanillaPos);
-        t.moveTo(buried, gravePos);
+        move(t, killer, new BlockPos(3, 1, 0));
+        move(t, plain, vanillaPos);
+        move(t, buried, gravePos);
         plain.giveExperienceLevels(16);
         buried.giveExperienceLevels(16);
         var vanillaHit = plain.damageSources().playerAttack(killer);
@@ -172,7 +182,7 @@ public final class GravesGameTest {
         var dead = addPlayer(t);
         dead.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
         t.getLevel().getGameRules().set(net.minecraft.world.level.gamerules.GameRules.KEEP_INVENTORY, false, t.getLevel().getServer());
-        t.moveTo(dead, position);
+        move(t, dead, position);
         dead.getInventory().setItem(2, new ItemStack(Items.DIAMOND, 7));
         dead.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
         dead.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
@@ -205,10 +215,10 @@ public final class GravesGameTest {
                 "ordinary skull still generates vanilla loot");
         t.assertTrue(level.destroyBlock(grave.pos(), true), "a non-player removal path can remove the marker");
         var outsider = addPlayer(t);
-        t.moveTo(outsider, position);
+        move(t, outsider, position);
         t.assertTrue(!EasyGraves.claim(outsider, grave), "another player cannot open this owner record");
         var heir = t.getLevel().getServer().getPlayerList().respawn(dead, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
-        t.moveTo(heir, position);
+        move(t, heir, position);
         t.assertTrue(GraveData.of(heir).book.get(grave.id()) != null, "real vanilla restore call preserves the book");
         var save = t.getLevel().getServer().getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(heir.getStringUUID() + ".dat");
         var preFixture = save.resolveSibling(save.getFileName() + ".fixture");

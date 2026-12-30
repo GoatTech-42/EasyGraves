@@ -99,8 +99,19 @@ public final class GraveMarker {
     }
 
     static BlockPos findSpot(ServerLevel level, BlockPos start) {
-        for (var candidate : BlockPos.withinManhattan(start, 8)) {
-            if (candidate.distSqr(start) <= 64 && empty(level, candidate)) return candidate.immutable();
+        for (int distance = 0; distance <= 8; distance++) {
+            for (int x = -distance; x <= distance; x++) {
+                int rest = distance - Math.abs(x);
+                for (int y = -rest; y <= rest; y++) {
+                    int z = rest - Math.abs(y);
+                    var first = start.offset(x, y, z);
+                    if (empty(level, first)) return first;
+                    if (z != 0) {
+                        var second = start.offset(x, y, -z);
+                        if (empty(level, second)) return second;
+                    }
+                }
+            }
         }
         for (int dy = 9, distance = Math.max(level.getMaxY() - start.getY(), start.getY() - level.getMinY()); dy <= distance; dy++) {
             var up = start.above(dy);
