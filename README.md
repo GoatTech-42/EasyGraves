@@ -11,7 +11,7 @@ Server-side graves for Minecraft 26.1.2, 26.2, 26.3, 26.4 and 26.4.1 on Fabric. 
 - Dying gives you no item or location hint. Return to where you died to find the skull. Use `/graves` to check your graves.
 - `keepInventory` and Curse of Vanishing still use the vanilla rules. A death that would drop no items does not create an XP-only grave.
 
-The marker is a vanilla skull. It never replaces a solid block. Explosions, pistons, flowing water or lava and emptied buckets cannot remove it. If no nearby or vertically reachable air block in a loaded chunk can hold the marker, normal death drops apply. If world damage removes the marker, an owner in range can still recover the grave from `/graves` before it expires.
+The marker is a vanilla skull. It never replaces a solid block. Explosions (including with Lithium installed), the wither, the ender dragon, pistons, flowing water or lava and emptied buckets cannot remove it. If no nearby or vertically reachable air block in a loaded chunk can hold the marker, normal death drops apply. If world damage removes the marker, an owner in range can still recover the grave from `/graves` before it expires.
 
 ## Install and upgrade
 

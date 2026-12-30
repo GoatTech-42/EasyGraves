@@ -123,6 +123,44 @@ public final class GravesGameTest {
         t.succeed();
     }
 
+    @GameTest
+    public void markerSurvivesWitherAndDragon(GameTestHelper t) throws ReflectiveOperationException {
+        var level = t.getLevel();
+        var pos = t.absolutePos(new BlockPos(3, 2, 3));
+        level.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
+        t.assertTrue(GraveMarker.place(level, pos, java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                System.currentTimeMillis() + 60_000), "created an active skull");
+        var control = pos.west();
+
+        // Run each boss's own block-breaking step once, over the skull and an ordinary block.
+        level.setBlockAndUpdate(control, Blocks.DIRT.defaultBlockState());
+        var wither = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
+                .getValue(net.minecraft.resources.Identifier.withDefaultNamespace("wither")).create(level,
+                net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+        wither.snapTo(pos.getX() + .5, pos.getY(), pos.getZ() + .5);
+        var countdown = wither.getClass().getDeclaredField("destroyBlocksTick");
+        countdown.setAccessible(true);
+        countdown.setInt(wither, 1);
+        var step = wither.getClass().getDeclaredMethod("customServerAiStep", net.minecraft.server.level.ServerLevel.class);
+        step.setAccessible(true);
+        step.invoke(wither, level);
+        t.assertTrue(level.isEmptyBlock(control), "the wither really broke blocks");
+        t.assertTrue(level.getBlockState(pos).is(Blocks.SKELETON_SKULL), "skull survives a wither");
+
+        level.setBlockAndUpdate(control, Blocks.DIRT.defaultBlockState());
+        var dragon = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
+                .getValue(net.minecraft.resources.Identifier.withDefaultNamespace("ender_dragon")).create(level,
+                net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+        var walls = dragon.getClass().getDeclaredMethod("checkWalls", net.minecraft.server.level.ServerLevel.class,
+                net.minecraft.world.phys.AABB.class);
+        walls.setAccessible(true);
+        walls.invoke(dragon, level, new net.minecraft.world.phys.AABB(control).minmax(new net.minecraft.world.phys.AABB(pos)));
+        t.assertTrue(level.isEmptyBlock(control), "the dragon really broke blocks");
+        t.assertTrue(level.getBlockState(pos).is(Blocks.SKELETON_SKULL), "skull survives the dragon");
+        level.removeBlock(pos, false);
+        t.succeed();
+    }
+
     @GameTest(maxTicks = 90)
     public void markerSurvivesExplosionsPistonsAndFluids(GameTestHelper t) {
         var level = t.getLevel();
