@@ -95,7 +95,7 @@ public final class GraveMarker {
             return;
         }
         if (quick) EasyGraves.claim(player, grave);
-        else GraveMenu.show(player, false, 0, grave.id());
+        else GraveMenu.show(player, false, 0, grave.id(), true);
     }
 
     static BlockPos findSpot(ServerLevel level, BlockPos start) {

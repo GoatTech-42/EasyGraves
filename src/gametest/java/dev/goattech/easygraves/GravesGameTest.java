@@ -158,6 +158,41 @@ public final class GravesGameTest {
     }
 
     @GameTest
+    public void skullScreenNeverReachesAnotherGrave(GameTestHelper t) {
+        var player = addPlayer(t);
+        var position = new BlockPos(0, 1, 0);
+        t.setBlock(position.below(), Blocks.STONE);
+        var list = player.level().getServer().getPlayerList();
+        for (var item : new net.minecraft.world.item.Item[] {Items.STICK, Items.DIAMOND}) {
+            move(t, player, position);
+            player.getInventory().add(new ItemStack(item));
+            player.setHealth(0);
+            player.die(player.damageSources().genericKill());
+            player = list.respawn(player, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+        }
+        move(t, player, position);
+        var graves = GraveData.of(player).book.snapshot();
+        var other = graves.getFirst();
+        var opened = graves.getLast();
+        var pos = opened.pos();
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.invoker().interact(player, player.level(),
+                net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.phys.BlockHitResult(
+                        net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false));
+        t.assertTrue(player.containerMenu != player.inventoryMenu, "the skull opened a screen");
+        // Press everything, repeatedly, including on any screen a press opens.
+        for (int round = 0; round < 4; round++) {
+            for (int slot = 35; slot >= 0 && player.containerMenu != player.inventoryMenu; slot--) {
+                player.containerMenu.clicked(slot, 0, ContainerInput.PICKUP, player);
+            }
+        }
+        t.assertTrue(player.getInventory().countItem(Items.DIAMOND) == 0, "no loot came from another grave");
+        t.assertTrue(player.getInventory().countItem(Items.STICK) == 1, "this grave's loot was recovered");
+        t.assertTrue(GraveData.of(player).book.get(other.id()) != null, "the other grave is untouched");
+        t.assertTrue(player.containerMenu == player.inventoryMenu, "the emptied grave's screen closed");
+        t.succeed();
+    }
+
+    @GameTest
     public void markerExpiresWithoutDrops(GameTestHelper t) {
         var level = t.getLevel();
         var pos = t.absolutePos(new BlockPos(0, 1, 0));

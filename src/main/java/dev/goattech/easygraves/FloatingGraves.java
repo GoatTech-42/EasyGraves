@@ -303,7 +303,7 @@ public final class FloatingGraves {
             centered(845, 417, "Recover items", 18, MUTED, false);
             centered(845, 456, "Get within 8 blocks of your grave", 14, MUTED, false);
         }
-        button(711, 472, 267, 36, "All graves", false, view.back());
+        if (view.back() != null) button(711, 472, 267, 36, "All graves", false, view.back());
 
         // Left: the inventory. Aim at a slot to read its name.
         Consumer<ItemStack> name = nameLine();

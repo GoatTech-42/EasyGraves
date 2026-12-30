@@ -29,17 +29,27 @@ final class GraveMenu {
     }
 
     static void show(ServerPlayer player, boolean classic, int page, UUID selected) {
+        show(player, classic, page, selected, false);
+    }
+
+    /** single: opened from a skull. That screen only ever shows that one grave, and closes when it is gone. */
+    static void show(ServerPlayer player, boolean classic, int page, UUID selected, boolean single) {
         if (!player.isAlive() || player.hasDisconnected() || player.isSpectator()) return;
         FloatingGraves.close(player);
         var data = GraveData.of(player);
         if (data.locked()) return;
+        var chosen = selected == null ? null : data.book.get(selected);
+        if (single && (chosen == null || chosen.remainingMillis() == 0)) {
+            if (player.containerMenu instanceof Classic) player.closeContainer();
+            return;
+        }
         boolean floating = !classic && FloatingGraves.available(player);
-        var view = view(player, data, classic, floating, page, selected);
+        var view = view(player, data, classic, floating, page, selected, single);
         // Close our own classic screen before switching views, not someone else's container.
         if (player.containerMenu instanceof Classic) player.closeContainer();
         if (floating) {
             if (FloatingGraves.open(player, view)) return;
-            view = view(player, data, classic, false, page, selected);
+            view = view(player, data, classic, false, page, selected, single);
         }
         if (player.containerMenu == player.inventoryMenu) {
             var screen = view;
@@ -48,7 +58,7 @@ final class GraveMenu {
         }
     }
 
-    private static View view(ServerPlayer player, GraveData data, boolean classic, boolean floating, int page, UUID selected) {
+    private static View view(ServerPlayer player, GraveData data, boolean classic, boolean floating, int page, UUID selected, boolean single) {
         var found = selected == null ? null : data.book.get(selected);
         var grave = found == null || found.remainingMillis() == 0 ? null : found;
         var saved = data.book.snapshot().stream().filter(g -> g.remainingMillis() > 0).toList();
@@ -67,18 +77,18 @@ final class GraveMenu {
             }
         }
         UUID id = grave == null ? null : grave.id();
-        Runnable previous = current > 0 ? () -> show(player, classic, current - 1, id) : null;
-        Runnable next = current < max ? () -> show(player, classic, current + 1, id) : null;
-        Runnable back = grave == null ? null : () -> show(player, classic, 0, null);
+        Runnable previous = current > 0 ? () -> show(player, classic, current - 1, id, single) : null;
+        Runnable next = current < max ? () -> show(player, classic, current + 1, id, single) : null;
+        Runnable back = grave == null || single ? null : () -> show(player, classic, 0, null);
         Runnable recover = null;
         if (grave != null && grave.near(player.level().dimension().identifier(), player.blockPosition())) {
             recover = () -> {
                 EasyGraves.claim(player, grave);
-                show(player, classic, current, grave.id());
+                show(player, classic, current, grave.id(), single);
             };
         }
         return new View(List.copyOf(rows), grave, List.copyOf(items), current, max,
-                previous, next, back, recover, () -> show(player, classic, current, id));
+                previous, next, back, recover, () -> show(player, classic, current, id, single));
     }
 
     static String clock(long millis) {
@@ -163,10 +173,11 @@ final class GraveMenu {
             if (expired && !clearedExpiredContents) {
                 clearedExpiredContents = true;
                 for (int i = 0; i < view.items().size(); i++) display.setItem(cellSlot(i), ItemStack.EMPTY);
-                // Back/previous/next still work; Recover is always the second control.
+                // Back/previous/next still work.
                 if (view.recover() != null) {
-                    clicks[28] = null;
-                    display.setItem(28, ItemStack.EMPTY);
+                    int recover = view.back() != null ? 28 : 27;
+                    clicks[recover] = null;
+                    display.setItem(recover, ItemStack.EMPTY);
                 }
             }
             String text = expired ? "Grave expired. Items and XP were deleted."
