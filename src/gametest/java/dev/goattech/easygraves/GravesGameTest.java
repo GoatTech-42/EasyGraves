@@ -388,6 +388,9 @@ public final class GravesGameTest {
             Files.delete(rotation);
             if (Files.exists(preFixture)) Files.move(preFixture, save);
         }
+        t.assertTrue(!EasyGraves.claim(heir, grave), "claims stay off after a failed save, even once the file is writable");
+        t.assertTrue(heir.getInventory().countItem(Items.DIAMOND) == 0, "nothing was handed out");
+        StorageGuard.reset(); // a server restart
         // Use the same menu path as /graves classic after a removed marker.
         // No EasyEconomy pack is installed in this fixture: the default is the vanilla chest.
         GraveMenu.show(heir, false, 0, null);

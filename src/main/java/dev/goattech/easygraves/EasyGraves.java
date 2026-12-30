@@ -9,9 +9,9 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
@@ -37,6 +37,7 @@ public final class EasyGraves implements ModInitializer {
             return;
         }
         FloatingGraves.register();
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> StorageGuard.reset());
         GraveMarker.register();
         CommandRegistrationCallback.EVENT.register((dispatcher, registries, environment) -> {
             var root = dispatcher.register(Commands.literal("graves")
@@ -137,10 +138,9 @@ public final class EasyGraves implements ModInitializer {
             tell(player, "Nothing recovered. Check your inventory space or reopen the grave if its contents changed.");
             return false;
         }
-        // The forced player save below must not get ahead of the world: items just taken from a chest
-        // would otherwise exist in both after a crash. Nothing has changed yet, so failing is safe.
-        if (!saveWorld(player)) {
-            tell(player, "Couldn't save the world, so nothing was recovered. Your items are still in the grave.");
+        // Nothing has changed yet, so refusing is safe.
+        if (!StorageGuard.saveWorld(player.level().getServer())) {
+            tell(player, "Couldn't safely save the world, so nothing was recovered. Ask an admin if this keeps happening.");
             return false;
         }
         int oldLevel = player.experienceLevel, oldTotal = player.totalExperience;
@@ -183,20 +183,6 @@ public final class EasyGraves implements ModInitializer {
             if (stack != null && stack != player.getItemBySlot(entry.getValue())) inventory.setItem(entry.getIntKey(), stack);
         });
         inventory.setChanged();
-    }
-
-    /** Counts chunk, entity and point-of-interest write errors the server reports. */
-    public static final AtomicInteger STORAGE_FAILURES = new AtomicInteger();
-
-    // Everything /save-all flush writes, players first, so no other player is left behind the chunks.
-    private static boolean saveWorld(ServerPlayer player) {
-        int failures = STORAGE_FAILURES.get();
-        try {
-            return player.level().getServer().saveEverything(true, true, true) && STORAGE_FAILURES.get() == failures;
-        } catch (RuntimeException failure) {
-            LOGGER.error("World save before a claim failed for {}", player.getUUID(), failure);
-            return false;
-        }
     }
 
     private static void saveClaim(ServerPlayer player) throws IOException {

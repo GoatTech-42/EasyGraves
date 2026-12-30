@@ -11,7 +11,7 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
 public final class GraveData {
-    private static final String KEY = "easygraves_v1";
+    static final String KEY = "easygraves_v1";
     private static final String ITEM_VERSION = "item_data_version";
 
     GraveBook book = new GraveBook();
