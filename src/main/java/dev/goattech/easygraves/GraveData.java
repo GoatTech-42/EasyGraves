@@ -6,6 +6,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
@@ -14,6 +15,7 @@ public final class GraveData {
     private static final String ITEM_VERSION = "item_data_version";
 
     GraveBook book = new GraveBook();
+    Entity deathAttacker;
     private CompoundTag unreadable;
 
     public interface Holder { GraveData easygraves$data(); }
@@ -34,6 +36,7 @@ public final class GraveData {
                 var decoded = GraveBook.CODEC.parse(ops, tag).result();
                 if (decoded.isPresent()) {
                     book = new GraveBook(decoded.get());
+                    book.pruneExpired();
                     return;
                 }
             }

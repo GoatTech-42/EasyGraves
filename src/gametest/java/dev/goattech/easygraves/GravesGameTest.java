@@ -132,6 +132,40 @@ public final class GravesGameTest {
     }
 
     @GameTest
+    public void pvpGraveRewardMatchesActualVanillaOrbs(GameTestHelper t) {
+        var level = t.getLevel();
+        var vanillaPos = new BlockPos(0, 1, 0);
+        var gravePos = new BlockPos(6, 1, 0);
+        var killer = addPlayer(t);
+        var plain = addPlayer(t);
+        var buried = addPlayer(t);
+        t.moveTo(killer, new BlockPos(3, 1, 0));
+        t.moveTo(plain, vanillaPos);
+        t.moveTo(buried, gravePos);
+        plain.giveExperienceLevels(16);
+        buried.giveExperienceLevels(16);
+        var vanillaHit = plain.damageSources().playerAttack(killer);
+        var graveHit = buried.damageSources().playerAttack(killer);
+        buried.getInventory().setItem(0, new ItemStack(Items.STICK));
+        plain.setHealth(0);
+        plain.die(vanillaHit);
+        buried.setHealth(0);
+        buried.die(graveHit);
+        var vanillaBox = net.minecraft.world.phys.AABB.ofSize(plain.position(), 3, 3, 3);
+        var graveBox = net.minecraft.world.phys.AABB.ofSize(buried.position(), 3, 3, 3);
+        int vanillaPoints = level.getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class, vanillaBox).stream()
+                .mapToInt(orb -> {
+                    var out = net.minecraft.world.level.storage.TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+                    orb.saveWithoutId(out);
+                    return orb.getValue() * out.buildResult().getIntOr("Count", 1);
+                }).sum();
+        var grave = GraveData.of(buried).book.snapshot().getFirst();
+        t.assertTrue(vanillaPoints == 100 && grave.experience() == vanillaPoints, "same player-caused vanilla death reward, including cap");
+        t.assertTrue(level.getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class, graveBox).isEmpty(), "no second XP payment in orbs");
+        t.succeed();
+    }
+
+    @GameTest
     public void deathTransfersItemsXpAndMarker(GameTestHelper t) throws Exception {
         var position = new BlockPos(0, 1, 0);
         t.setBlock(position.below(), Blocks.STONE);

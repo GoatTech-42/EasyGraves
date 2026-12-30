@@ -67,9 +67,6 @@ public final class GraveChecks {
                 "XP is removed only once and blocked items remain");
         require(restored.claimWithExperience(credited.id(), dimension, loc, full, credited).experience() == 0,
                 "old preview cannot reclaim XP");
-        require(Experience.deathReward(0) == 0 && Experience.deathReward(4) == 28
-                && Experience.deathReward(14) == 98 && Experience.deathReward(15) == 100, "vanilla death levels and cap");
-
         var now = new java.util.concurrent.atomic.AtomicLong(1_800_000_000_000L);
         var timed = new GraveBook(List.of(), now::get);
         var timedGrave = timed.bury(dimension, loc, List.of(new ItemStack(Items.DIAMOND, 3)), 28);

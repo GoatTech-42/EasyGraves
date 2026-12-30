@@ -44,8 +44,9 @@ public final class GraveMarker {
     }
 
     static void register() {
-        ServerChunkEvents.CHUNK_LOAD.register((level, chunk, fresh) -> chunk.getBlockEntities().forEach((pos, be) -> {
-            var marked = marker(be);
+        ServerChunkEvents.CHUNK_LOAD.register((level, chunk, fresh) -> chunk.getBlockEntitiesPos().forEach(pos -> {
+            if (!chunk.getBlockState(pos).is(Blocks.SKELETON_SKULL)) return;
+            var marked = marker(chunk.getBlockEntity(pos));
             if (marked != null) track(level, pos, marked);
         }));
         ServerTickEvents.END_SERVER_TICK.register(server -> {

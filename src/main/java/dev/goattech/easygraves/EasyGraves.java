@@ -18,6 +18,7 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -55,6 +56,15 @@ public final class EasyGraves implements ModInitializer {
         return 1;
     }
 
+    // Scoped to vanilla's death equipment call, including when another mod wraps it.
+    public static void withDeathAttacker(ServerPlayer player, Entity attacker, Runnable dropEquipment) {
+        var state = GraveData.of(player);
+        var previous = state.deathAttacker;
+        state.deathAttacker = attacker;
+        try { dropEquipment.run(); }
+        finally { state.deathAttacker = previous; }
+    }
+
     public static boolean capture(ServerPlayer player) {
         if (FabricLoader.getInstance().isModLoaded("universal_graves")) return false;
         var data = GraveData.of(player);
@@ -65,6 +75,7 @@ public final class EasyGraves implements ModInitializer {
         var inventory = player.getInventory();
         var stacks = new ArrayList<>(inventory.getNonEquipmentItems());
         var equipped = equipment(player);
+        if (stacks.stream().allMatch(ItemStack::isEmpty) && equipped.values().stream().allMatch(ItemStack::isEmpty)) return false;
         var level = player.level();
         var pos = player.blockPosition();
         if (pos.getY() < level.getMinY() || pos.getY() > level.getMaxY()) {
@@ -72,12 +83,11 @@ public final class EasyGraves implements ModInitializer {
         }
         var marker = GraveMarker.findSpot(level, pos);
         if (marker == null) {
-            if (stacks.stream().anyMatch(s -> !s.isEmpty()) || equipped.values().stream().anyMatch(s -> !s.isEmpty()))
-                tell(player, "No safe place for a grave. Your items dropped normally.");
+            tell(player, "No safe place for a grave. Your items dropped normally.");
             return false;
         }
         var planned = new GraveBook(data.book.snapshot());
-        int xp = player.wasExperienceConsumed() ? 0 : Experience.deathReward(player.experienceLevel);
+        int xp = player.wasExperienceConsumed() || player.isSpectator() ? 0 : player.getExperienceReward(level, data.deathAttacker);
         var grave = planned.bury(level.dimension().identifier(), marker, stacks, equipped, xp);
         if (grave == null) return false;
         try {
