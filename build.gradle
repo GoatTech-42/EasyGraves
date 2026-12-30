@@ -11,7 +11,7 @@ def fabricApiVersions = [
     '26.4.1': '0.170.1+26.4.1',
 ]
 if (!fabricApiVersions.containsKey(gameVersion)) throw new GradleException("Unsupported Minecraft target: ${gameVersion}")
-version = "0.1.7+mc${gameVersion}"
+version = "0.1.8+mc${gameVersion}"
 group = 'dev.goattech'
 
 repositories { mavenCentral() }
