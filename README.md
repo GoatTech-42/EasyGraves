@@ -6,7 +6,7 @@ Server-side graves for Minecraft 26.1.2, 26.2, 26.3, 26.4 and 26.4.1 on Fabric. 
 
 ## In game
 
-- `/graves` opens your grave list. `/graves classic` always uses a standard chest screen. The floating menus reuse the EasyEconomy resource pack on compatible Java clients. Use EasyEconomy 2.2.1 or newer on 26.1.2, 26.2 and 26.3. Standalone servers, Bedrock clients, and Java clients without the loaded pack use the chest screen.
+- `/graves` opens your grave list. `/graves classic` always uses a standard chest screen. The floating menus reuse the EasyEconomy resource pack on compatible Java clients. The floating menus on 26.1.2, 26.2 and 26.3 need EasyEconomy 2.2.1 or newer. Standalone servers, Bedrock clients, and Java clients without the loaded pack use the chest screen.
 - Right-click a grave marker to see its contents. That screen only shows and recovers that one grave. Sneak and right-click it, or try to break it, to pick up what fits in your inventory. Armor and offhand items return to their original slots if those slots are empty. They go to inventory otherwise. Overflow stays in the grave. You have to be within eight blocks in the same dimension to recover anything.
 - Dying gives you no item or location hint. Return to where you died to find the skull. Use `/graves` to check your graves.
 - `keepInventory` and Curse of Vanishing still use the vanilla rules. A death that would drop no items does not create an XP-only grave.

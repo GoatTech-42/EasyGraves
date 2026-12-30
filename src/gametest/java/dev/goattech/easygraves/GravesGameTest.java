@@ -193,6 +193,81 @@ public final class GravesGameTest {
     }
 
     @GameTest
+    public void graveItemsCannotBeUsedBeforeRecovery(GameTestHelper t) {
+        var player = addPlayer(t);
+        var position = new BlockPos(0, 1, 0);
+        t.setBlock(position.below(), Blocks.STONE);
+        move(t, player, position);
+        player.getInventory().setItem(0, new ItemStack(Items.OAK_PLANKS, 64));
+        player.getInventory().setItem(9, new ItemStack(Items.BREAD, 5));
+        player.setHealth(0);
+        player.die(player.damageSources().genericKill());
+        player = player.level().getServer().getPlayerList().respawn(player, false,
+                net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+        move(t, player, position);
+        var grave = GraveData.of(player).book.snapshot().getFirst();
+        t.assertTrue(player.getInventory().isEmpty(), "nothing stays with the player, so nothing can be crafted or eaten");
+        // Both chest screens: the skull's own, and the one behind /graves classic.
+        for (boolean single : new boolean[] {true, false}) {
+            GraveMenu.show(player, true, 0, grave.id(), single);
+            var menu = player.containerMenu;
+            t.assertTrue(menu != player.inventoryMenu, "the grave screen opened");
+            t.assertTrue(menu.slots.stream().anyMatch(slot -> slot.getItem().is(Items.OAK_PLANKS)), "planks are on show");
+            for (var input : ContainerInput.values()) {
+                for (int button = 0; button <= 40; button++) {
+                    for (int slot = -1; slot < menu.slots.size(); slot++) {
+                        // A plain left click on the bottom row is the real Recover and navigation controls.
+                        if (input == ContainerInput.PICKUP && button == 0 && slot >= 27 && slot < 36) continue;
+                        menu.clicked(slot == -1 ? -999 : slot, button, input, player);
+                    }
+                }
+            }
+            for (int slot = 0; slot < menu.slots.size(); slot++) menu.quickMoveStack(player, slot);
+            t.assertTrue(menu.getCarried().isEmpty(), "nothing is picked up onto the cursor");
+            player.closeContainer();
+            t.assertTrue(player.getInventory().isEmpty(), "no grave item reaches the inventory");
+            t.assertTrue(player.inventoryMenu.slots.stream().allMatch(slot -> slot.getItem().isEmpty())
+                    && player.inventoryMenu.getCarried().isEmpty(), "crafting grid and cursor stay empty");
+            var kept = GraveData.of(player).book.get(grave.id());
+            t.assertTrue(kept != null && ItemStack.listMatches(kept.items(), grave.items()), "the grave is unchanged");
+        }
+        t.succeed();
+    }
+
+    @GameTest
+    public void claimWritesTheWorldBeforeThePlayer(GameTestHelper t) throws Exception {
+        var player = addPlayer(t);
+        var level = t.getLevel();
+        var position = new BlockPos(0, 1, 0);
+        t.setBlock(position.below(), Blocks.STONE);
+        var chestPos = t.absolutePos(new BlockPos(3, 1, 3));
+        level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+        var chest = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(chestPos);
+        chest.setItem(0, new ItemStack(Items.DIAMOND, 5));
+        level.getServer().saveEverything(true, true, true);
+        // Take the diamonds, die with them and claim, without any autosave in between.
+        move(t, player, position);
+        player.getInventory().add(chest.removeItemNoUpdate(0));
+        chest.setChanged();
+        player.setHealth(0);
+        player.die(player.damageSources().genericKill());
+        player = level.getServer().getPlayerList().respawn(player, false,
+                net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+        move(t, player, position);
+        t.assertTrue(EasyGraves.claim(player, GraveData.of(player).book.snapshot().getFirst()), "claimed");
+        var saved = level.getChunkSource().chunkMap.read(net.minecraft.world.level.ChunkPos.containing(chestPos))
+                .get().orElseThrow();
+        var entry = saved.getListOrEmpty("block_entities").stream()
+                .map(tag -> (net.minecraft.nbt.CompoundTag) tag)
+                .filter(tag -> tag.getIntOr("x", 0) == chestPos.getX() && tag.getIntOr("z", 0) == chestPos.getZ()
+                        && tag.getIntOr("y", 0) == chestPos.getY())
+                .findFirst().orElseThrow();
+        t.assertTrue(entry.getListOrEmpty("Items").isEmpty(), "the chest on disk no longer holds the claimed diamonds");
+        level.removeBlock(chestPos, false);
+        t.succeed();
+    }
+
+    @GameTest
     public void markerExpiresWithoutDrops(GameTestHelper t) {
         var level = t.getLevel();
         var pos = t.absolutePos(new BlockPos(0, 1, 0));
@@ -294,6 +369,11 @@ public final class GravesGameTest {
         if (Files.exists(save)) Files.move(save, preFixture);
         Files.createDirectory(save);
         var blockRename = Files.createFile(save.resolve("block-replacement"));
+        // The world save before a claim would rotate that fixture into .dat_old, so block the rotation too.
+        var rotation = save.resolveSibling(heir.getStringUUID() + ".dat_old");
+        Files.deleteIfExists(rotation);
+        Files.createDirectory(rotation);
+        var blockBackup = Files.createFile(rotation.resolve("block-replacement"));
         try {
             int oldScore = heir.getScore();
             t.assertTrue(!EasyGraves.claim(heir, grave), "a failed atomic replacement does not report a claim");
@@ -304,6 +384,8 @@ public final class GravesGameTest {
         } finally {
             Files.delete(blockRename);
             Files.delete(save);
+            Files.delete(blockBackup);
+            Files.delete(rotation);
             if (Files.exists(preFixture)) Files.move(preFixture, save);
         }
         // Use the same menu path as /graves classic after a removed marker.
